@@ -1,18 +1,26 @@
-{{/* Two-column section index used by Writing and Projects.
-     Context: dict "page" (the section page) and "dateFormat". */}}
+{{/* Two-column section index used by Writing, Projects and each project page.
+     Context: dict with
+       "page"       the page whose title and intro head the left column
+       "dateFormat"
+       "pages"      optional: entries to list, already sorted (default: the section's pages, newest first)
+       "parts"      optional: prefix each date with "Part n ·" */}}
 {{- $p := .page }}
+{{- $pages := .pages | default $p.Pages.ByDate.Reverse }}
 <div class="cols">
   <header class="cols-head">
     <a class="back" href="{{ "/" | relURL }}">← {{ site.Title }}</a>
     <h1 class="cols-title">{{ $p.Title }}</h1>
     {{ with $p.Content }}<div class="prose">{{ . }}</div>{{ end }}
+    {{ if and $p.IsPage $p.Params.link }}<p class="cols-source"><a href="{{ $p.Params.link }}" rel="noopener">Source on GitHub →</a></p>{{ end }}
   </header>
   <ol class="cols-list">
-    {{- range $p.Pages.ByDate.Reverse }}
+    {{- range $i, $e := $pages }}
+    {{- $href := .Params.link | default .RelPermalink }}
+    {{- if and (eq .Section "projects") (partial "project-posts.html" .) }}{{ $href = .RelPermalink }}{{ end }}
     <li>
-      <a class="cols-link" href="{{ .Params.link | default .RelPermalink }}"{{ if .Params.link }} rel="noopener"{{ end }}>{{ .Title | markdownify }}</a>{{ if .Draft }} <span class="draft">draft</span>{{ end }}
+      <a class="cols-link" href="{{ $href }}"{{ if ne $href .RelPermalink }} rel="noopener"{{ end }}>{{ .Title | markdownify }}</a>{{ if .Draft }} <span class="draft">draft</span>{{ end }}
       {{- with .Description }}<p class="cols-dek">{{ . | markdownify }}</p>{{ end }}
-      <time class="meta" datetime="{{ .Date.Format "2006-01-02" }}">{{ .Date.Format $.dateFormat }}</time>
+      <span class="meta">{{ if $.parts }}Part {{ add $i 1 }} · {{ end }}<time datetime="{{ .Date.Format "2006-01-02" }}">{{ .Date.Format $.dateFormat }}</time></span>
     </li>
     {{- end }}
   </ol>

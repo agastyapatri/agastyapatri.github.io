@@ -1,0 +1,4 @@
+{{/* Context: a project page. Returns the writing posts tagged with
+     `project = "<this page's file name>"`, oldest first. */}}
+{{- $posts := where (where site.RegularPages "Section" "writing") "Params.project" .File.ContentBaseName -}}
+{{- return $posts.ByDate -}}

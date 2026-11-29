@@ -1,8 +1,9 @@
 +++
-date        = '2026-11-28T19:45:50+05:30'
+date        = '2026-11-29T10:30:00+05:30'
 draft       = true
 title       = "Stratagems of Memory Management"
 tags        = ["C", "LLMs", "performance"] 
+project     = 'qwen-c'
 +++
 A summary of how the `qwen` inference engine (a from-scratch C23 implementation of
 `Qwen2.5-0.5B`) acquires, lays out, uses and releases memory. It is based on these files:

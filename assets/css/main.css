@@ -41,6 +41,7 @@
   --accent: #8f3a1d;    /* links: one colour, used sparingly */
   --rule: #e4d9c6;      /* hairlines */
   --code-bg: #eee4d2;
+  --lede-em: #a0603e;   /* italics in section intros: soft clay */
   --serif: "Newsreader", serif;
   --mono: "JetBrains Mono", ui-monospace, "SFMono-Regular", Menlo, monospace;
   --measure: 40rem;     /* column width, about 68 characters */
@@ -49,6 +50,7 @@
 :root[data-theme="dark"] {
   --bg: #1d2021; --fg: #e7e3db; --muted: #9b968d;
   --accent: #e39a78; --rule: #34383a; --code-bg: #262a2b;
+  --lede-em: #d4b483;
   color-scheme: dark;
 }
 
@@ -232,6 +234,8 @@ th { font-weight: 600; border-bottom-color: var(--muted); }
 .wrap--wide { max-width: 64rem; }
 .cols { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 22rem); gap: 2rem 4rem; align-items: start; }
 .cols-head { position: sticky; top: 2rem; }
+.cols-head .prose { margin-top: 1.5rem; max-width: 26rem; line-height: 1.45; }
+.cols-head .prose em { color: var(--lede-em); }
 .back { color: var(--fg); text-decoration: none; }
 .back:hover { color: var(--accent); }
 .cols-title {
@@ -239,7 +243,7 @@ th { font-weight: 600; border-bottom-color: var(--muted); }
   letter-spacing: -0.025em; margin: 0.25rem 0 0 -0.04em;
 }
 .cols-list { list-style: none; padding: 0; margin: 2.6rem 0 0; }
-.cols-list li { border-top: 1px solid var(--fg); padding: 1rem 0 0; margin-bottom: 3.5rem; }
+.cols-list li { margin-bottom: 3.5rem; }
 .cols-link {
   display: block; color: var(--fg); text-decoration: none;
   font-size: 1.6rem; line-height: 1.2; letter-spacing: -0.01em;
@@ -247,6 +251,11 @@ th { font-weight: 600; border-bottom-color: var(--muted); }
 .cols-link:hover { color: var(--accent); }
 .cols-dek { margin: 0.9rem 0 0.35rem; line-height: 1.4; }
 .cols-list .meta { display: block; }
+.cols-source { margin: 1rem 0 0; }
+.cols-source a { color: var(--accent); }
+.series { margin: 0 0 0.35rem; }
+.series a { color: var(--accent); text-decoration: none; }
+.series a:hover { text-decoration: underline; }
 @media (max-width: 48rem) {
   .cols { grid-template-columns: 1fr; gap: 0; }
   .cols-head { position: static; }

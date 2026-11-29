@@ -1,0 +1,3 @@
+{{ define "main" }}
+{{ partial "column-index.html" (dict "page" . "dateFormat" "Jan 2, 2006" "pages" (partial "project-posts.html" .) "parts" true) }}
+{{ end }}

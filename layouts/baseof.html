@@ -4,7 +4,8 @@
   {{ partial "head.html" . }}
 </head>
 <body>
-  {{- $cols := (and (eq .Kind "section") (in (slice "writing" "projects") .Section)) }}
+  {{- /* Two-column pages: the Writing and Projects indexes, and every project page. */}}
+  {{- $cols := or (and (eq .Kind "section") (eq .Section "writing")) (eq .Section "projects") }}
   <div class="wrap{{ if $cols }} wrap--wide{{ end }}">
     {{ partial "header.html" . }}
     <main id="main">
