@@ -1,0 +1,1 @@
+There's something extremely enticing about building things in C. I'm not sure what it is exactly, merely how it makes me feel. Maybe it's the arcane nature of it; reading manpages, syscalls, segmentation faults, core dumps. Maybe it is the sense of accomplishment that comes with creating something with a minimal set of tools and no coddling.

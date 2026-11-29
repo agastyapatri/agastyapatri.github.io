@@ -38,6 +38,13 @@ enableRobotsTXT = true
 [markup]
   [markup.goldmark.renderer]
     unsafe = true
+  # Math: text between these delimiters skips Markdown and is rendered to HTML by KaTeX at build time
+  # (layouts/_markup/render-passthrough.html).
+  [markup.goldmark.extensions.passthrough]
+    enable = true
+    [markup.goldmark.extensions.passthrough.delimiters]
+      block = [['\[', '\]'], ['$$', '$$']]
+      inline = [['\(', '\)'], ['$', '$']]
   [markup.highlight]
     noClasses = false
     lineNos = false
