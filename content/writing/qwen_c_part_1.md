@@ -1,5 +1,5 @@
 +++
-date        = '2026-11-29T16:01:02+05:30'
+date        = '2026-11-29T10:01:02+05:30'
 draft       = false
 title       = 'On the design of a _very_ tiny LLM inference engine' 
 tags        = ["computers", "memory", "C"] 
