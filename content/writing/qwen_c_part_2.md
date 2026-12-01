@@ -3,7 +3,7 @@ date        = '2026-11-29T10:30:00+05:30'
 draft       = true
 title       = "Avoiding memory management footguns in LLM inference"
 description = "_A summary of how the [`qwen.c`](https://github.com/agastyapatri/qwen.c) inference engine acquires, lays out, uses and releases memory_"
-tags        = ["C", "LLMs", "performance"] 
+tags        = ["systems", "llm-inference", "c", "memory"]
 project     = 'qwen-c'
 +++
 1.  Write about why arena allocation was used

@@ -2,7 +2,7 @@
 date        = '2026-10-25T16:01:02+05:30'
 draft       = false
 title       = 'Designing a tensor library in C++'
-tags        = ["linear algebra", "c++"] 
+tags        = ["systems", "c++", "linear-algebra", "library-design"]
 description  = "templates, explicit instantiation and type-dependency" 
 +++
 > **Toolchain used for every capture:** clang 22.1.8, GCC 16.2.1, libstdc++ 16,Fedora 44, x86-64. Library built with `-std=c++20 -DCARBON_USE_BLAS` against OpenBLAS, the same way `CMakeLists.txt` builds it.

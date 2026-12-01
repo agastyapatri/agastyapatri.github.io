@@ -3,7 +3,7 @@ date        = '2026-11-29T10:01:02+05:30'
 draft       = false
 title       = 'On the design of a _very_ tiny LLM inference engine' 
 description = '_`qwen.c` part 1_'
-tags        = ["computers", "memory", "C"] 
+tags        = ["machine-learning", "llm-inference", "c", "library-design"]
 project     = 'qwen-c'
 +++
 I've decided that creating a inference engine for sub-1B parameter LLM is a worthwhile use of my time. Also an excellent use of my time is to implement this in **C23**, with as few dependencies as possible. Why get a library to do things for you when you can take a detour for a few days and come up with a bespoke solution tailored to your specific data, which will break the moment one tries to port it elsewhere?

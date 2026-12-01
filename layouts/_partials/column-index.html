@@ -9,6 +9,8 @@
 <div class="cols">
   <header class="cols-head">
     <a class="back" href="{{ "/" | relURL }}">← {{ site.Title }}</a>
+    {{- /* Project pages: breadcrumb back to the Projects index, so it's clear this page is a project. */}}
+    {{- if .parts }}{{ with site.GetPage "/projects" }}<span class="crumb-sep" aria-hidden="true">/</span><a class="back" href="{{ .RelPermalink }}">{{ .Title }}</a>{{ end }}{{ end }}
     {{- /* A project page with `link` in its front matter (repo, demo, anything) gets a linked title. */}}
     <h1 class="cols-title">{{ if and $p.IsPage $p.Params.link }}<a href="{{ $p.Params.link }}" rel="noopener">{{ $p.Title }}</a>{{ else }}{{ $p.Title }}{{ end }}</h1>
     {{ with $p.Content }}<div class="prose">{{ . }}</div>{{ end }}
