@@ -25,6 +25,12 @@
     <h1>{{ .Title | markdownify }}</h1>
     {{ with .Description }}<p class="dek">{{ . | markdownify }}</p>{{ end }}
   </header>
+  {{- if and (eq .Section "writing") (in .TableOfContents "<li>") }}
+  <nav class="toc" aria-labelledby="toc-label">
+    <p class="toc-label" id="toc-label">Contents</p>
+    {{ .TableOfContents }}
+  </nav>
+  {{- end }}
   <div class="prose">
     {{ .Content }}
   </div>

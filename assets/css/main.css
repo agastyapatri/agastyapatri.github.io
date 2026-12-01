@@ -7,7 +7,7 @@
   font-weight: 400; font-style: normal; font-display: swap;
 }
 @font-face {
-  font-family: "Source Serif 4";
+  font-family: "Newsreader";
   src: url("/fonts/Newsreader_14pt-Italic.woff2") format("woff2");
   font-weight: 400; font-style: italic; font-display: swap;
 }
@@ -179,6 +179,17 @@ blockquote {
 }
 blockquote p:last-child { margin-bottom: 0; }
 
+/* Table of contents (writing posts; lists `##` sections) */
+.toc { margin: 0 0 2.5rem; color: var(--accent); }
+.toc-label {
+  font-size: 0.8rem; font-weight: 600; text-transform: uppercase; letter-spacing: 0.12em;
+  margin: 0 0 0.5rem;
+}
+.toc #TableOfContents ul { list-style: none; padding: 0; margin: 0; }
+.toc li { margin: 0.25rem 0; }
+.toc a { color: inherit; text-decoration: none; }
+.toc a:hover { text-decoration: underline; }
+
 /* Heading permalinks */
 .anchor {
   color: var(--muted); text-decoration: none; font-weight: 400;
@@ -289,8 +300,13 @@ th { font-weight: 600; border-bottom-color: var(--muted); }
 .cols-link:hover { color: var(--accent); }
 .cols-dek { margin: 0.9rem 0 0.35rem; line-height: 1.4; }
 .cols-list .meta { display: block; }
-.cols-source { margin: 1rem 0 0; }
-.cols-source a { color: var(--accent); }
+/* Project page entries: stacked part number + date in a narrow column left of the title */
+.cols-list .cols-part { display: grid; grid-template-columns: 5.5rem minmax(0, 1fr); gap: 0 1rem; }
+.cols-part .cols-link { font-size: 1.2rem; line-height: 1.3; }  /* between body (1rem) and the 1.6rem index titles */
+.cols-part .meta { padding-top: 0.2rem; line-height: 1.5; }
+.cols-part .meta > * { display: block; white-space: nowrap; }
+.cols-title a { color: inherit; text-decoration: none; }
+.cols-title a:hover { color: var(--accent); }
 .series { margin: 0 0 0.35rem; }
 .series a { color: var(--accent); text-decoration: none; }
 .series a:hover { text-decoration: underline; }

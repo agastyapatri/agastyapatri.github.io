@@ -3,25 +3,33 @@
        "page"       the page whose title and intro head the left column
        "dateFormat"
        "pages"      optional: entries to list, already sorted (default: the section's pages, newest first)
-       "parts"      optional: prefix each date with "Part n ·" */}}
+       "parts"      optional: project-page layout (part number + date left of each title, no subtitle) */}}
 {{- $p := .page }}
 {{- $pages := .pages | default $p.Pages.ByDate.Reverse }}
 <div class="cols">
   <header class="cols-head">
     <a class="back" href="{{ "/" | relURL }}">← {{ site.Title }}</a>
-    <h1 class="cols-title">{{ $p.Title }}</h1>
+    {{- /* A project page with `link` in its front matter (repo, demo, anything) gets a linked title. */}}
+    <h1 class="cols-title">{{ if and $p.IsPage $p.Params.link }}<a href="{{ $p.Params.link }}" rel="noopener">{{ $p.Title }}</a>{{ else }}{{ $p.Title }}{{ end }}</h1>
     {{ with $p.Content }}<div class="prose">{{ . }}</div>{{ end }}
-    {{ if and $p.IsPage $p.Params.link }}<p class="cols-source"><a href="{{ $p.Params.link }}" rel="noopener">Source on GitHub →</a></p>{{ end }}
   </header>
   <ol class="cols-list">
     {{- range $i, $e := $pages }}
     {{- $href := .Params.link | default .RelPermalink }}
     {{- if and (eq .Section "projects") (partial "project-posts.html" .) }}{{ $href = .RelPermalink }}{{ end }}
+    {{- if $.parts }}
+    {{- /* Project page: part number and date stacked to the left of the title, no subtitle. */}}
+    <li class="cols-part">
+      <span class="meta"><span>Part {{ add $i 1 }}</span><time datetime="{{ .Date.Format "2006-01-02" }}">{{ .Date.Format $.dateFormat }}</time></span>
+      <div><a class="cols-link" href="{{ $href }}"{{ if ne $href .RelPermalink }} rel="noopener"{{ end }}>{{ .Title | markdownify }}</a>{{ if .Draft }} <span class="draft">draft</span>{{ end }}</div>
+    </li>
+    {{- else }}
     <li>
       <a class="cols-link" href="{{ $href }}"{{ if ne $href .RelPermalink }} rel="noopener"{{ end }}>{{ .Title | markdownify }}</a>{{ if .Draft }} <span class="draft">draft</span>{{ end }}
       {{- with .Description }}<p class="cols-dek">{{ . | markdownify }}</p>{{ end }}
-      <span class="meta">{{ if $.parts }}Part {{ add $i 1 }} · {{ end }}<time datetime="{{ .Date.Format "2006-01-02" }}">{{ .Date.Format $.dateFormat }}</time></span>
+      <span class="meta"><time datetime="{{ .Date.Format "2006-01-02" }}">{{ .Date.Format $.dateFormat }}</time></span>
     </li>
+    {{- end }}
     {{- end }}
   </ol>
 </div>
