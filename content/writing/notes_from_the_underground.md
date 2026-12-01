@@ -4,7 +4,8 @@ draft       = true
 title       = 'Notes from the underground'
 tags        = ["computers", "memory", "C"] 
 +++
-This is an evolving set of notes on CPUs, memory and other lower level details that are needed by anyone who wants to write performant code for CPUs
+A lot of the work I am interested in requires the understanding of foundational ideas from computer architecture, memory, operating systems, etc. This document is an ever-evolving set of notes tracking my learnings on the bedrock of programming, machine learning and engineering.  
+
 
 
 

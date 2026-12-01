@@ -1,0 +1,5 @@
+{{- /* Unnumbered margin note; same as sidenote but without a number. On narrow screens a ⊕ shows it.
+         {{< marginnote >}}An aside.{{< /marginnote >}} */ -}}
+{{- $id := printf "mn-%d" .Ordinal -}}
+<label for="{{ $id }}" class="sidenote-ref marginnote-ref" aria-label="Margin note"></label><input type="checkbox" id="{{ $id }}" class="sidenote-toggle"><span class="marginnote">{{ .Inner | strings.TrimSpace | .Page.RenderString }}</span>
+{{- /**/ -}}

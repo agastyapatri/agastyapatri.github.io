@@ -230,6 +230,44 @@ th { font-weight: 600; border-bottom-color: var(--muted); }
 .footnotes hr::before { content: none; }
 .footnotes hr { border-top: 1px solid var(--rule); }
 
+/* Sidenotes ({{< sidenote >}} and {{< marginnote >}}, layouts/_shortcodes/).
+   Narrow screens: the number is a toggle that opens the note inline below the line.
+   Wide screens: notes float into the right margin; .wrap--notes slides the column left just enough to fit them. */
+:root { --sn-width: 15rem; --sn-gap: 2.25rem; }
+.prose { counter-reset: sidenote; }
+.sidenote-toggle { display: none; }
+.sidenote-ref { cursor: pointer; }
+.sidenote-ref:not(.marginnote-ref) { counter-increment: sidenote; }
+.sidenote-ref::after {
+  content: counter(sidenote); color: var(--accent);
+  font-size: 0.68em; line-height: 0; vertical-align: super; padding-left: 0.08em;
+  font-variant-numeric: lining-nums;
+}
+.marginnote-ref::after { content: "\2295"; font-size: 0.85em; vertical-align: baseline; padding-left: 0.2em; }
+.sidenote::before { content: counter(sidenote) ". "; color: var(--accent); font-variant-numeric: lining-nums; }
+.sidenote, .marginnote {
+  display: none;
+  font-size: 0.8rem; line-height: 1.45; color: var(--muted);
+  text-align: left; font-style: normal; font-weight: 400;
+}
+.sidenote code, .marginnote code { font-size: 0.85em; }
+.sidenote-toggle:checked + .sidenote, .sidenote-toggle:checked + .marginnote {
+  display: block; margin: 0.6rem 0 0.8rem; padding-left: 0.9rem; border-left: 2px solid var(--rule);
+}
+@media (min-width: 72em) {
+  .wrap--notes {
+    margin-left: max(0px, min((100vw - var(--measure)) / 2, 100vw - var(--measure) - var(--sn-width) - var(--sn-gap)));
+  }
+  .wrap--notes .sidenote-ref { cursor: default; pointer-events: none; }
+  .wrap--notes .marginnote-ref { display: none; }
+  .wrap--notes .sidenote, .wrap--notes .marginnote,
+  .wrap--notes .sidenote-toggle:checked + .sidenote, .wrap--notes .sidenote-toggle:checked + .marginnote {
+    display: block; float: right; clear: right; position: relative;
+    width: var(--sn-width); margin: 0.3rem calc(-1 * (var(--sn-width) + var(--sn-gap))) 0.9rem 0;
+    padding: 0; border: 0;
+  }
+}
+
 /* Writing and Projects indexes: oversized title on the left, list on the right */
 .wrap--wide { max-width: 64rem; }
 .cols { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 22rem); gap: 2rem 4rem; align-items: start; }
@@ -270,6 +308,7 @@ th { font-weight: 600; border-bottom-color: var(--muted); }
 .post-nav a { display: flex; flex-direction: column; color: var(--fg); text-decoration: none; max-width: 48%; }
 .post-nav a:hover { color: var(--accent); }
 .post-nav .older { text-align: right; margin-left: auto; }
+.post-nav-title { font-size: 0.9rem; line-height: 1.35; margin-top: 0.15rem; text-wrap: balance; }
 
 ::selection { background: color-mix(in srgb, var(--accent) 22%, transparent); }
 :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }

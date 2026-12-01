@@ -32,14 +32,14 @@
 {{ if $project }}
 {{- if gt (len $parts) 1 }}
 <nav class="post-nav" aria-label="More in {{ $project.Title }}">
-  {{ if gt $idx 0 }}{{ with index $parts (sub $idx 1) }}<a href="{{ .RelPermalink }}"><span class="meta">Part {{ $idx }}</span>{{ .Title | markdownify }}</a>{{ end }}{{ else }}<span></span>{{ end }}
-  {{ if lt (add $idx 1) (len $parts) }}{{ with index $parts (add $idx 1) }}<a class="older" href="{{ .RelPermalink }}"><span class="meta">Part {{ add $idx 2 }}</span>{{ .Title | markdownify }}</a>{{ end }}{{ end }}
+  {{ if gt $idx 0 }}{{ with index $parts (sub $idx 1) }}<a href="{{ .RelPermalink }}"><span class="meta">Part {{ $idx }}</span><span class="post-nav-title">{{ .Title | markdownify }}</span></a>{{ end }}{{ else }}<span></span>{{ end }}
+  {{ if lt (add $idx 1) (len $parts) }}{{ with index $parts (add $idx 1) }}<a class="older" href="{{ .RelPermalink }}"><span class="meta">Part {{ add $idx 2 }}</span><span class="post-nav-title">{{ .Title | markdownify }}</span></a>{{ end }}{{ end }}
 </nav>
 {{- end }}
 {{ else if eq .Section "writing" }}
 <nav class="post-nav" aria-label="More posts">
-  {{ with .PrevInSection }}<a href="{{ .RelPermalink }}"><span class="meta">Newer</span>{{ .Title | markdownify }}</a>{{ else }}<span></span>{{ end }}
-  {{ with .NextInSection }}<a class="older" href="{{ .RelPermalink }}"><span class="meta">Older</span>{{ .Title | markdownify }}</a>{{ end }}
+  {{ with .PrevInSection }}<a href="{{ .RelPermalink }}"><span class="meta">Newer</span><span class="post-nav-title">{{ .Title | markdownify }}</span></a>{{ else }}<span></span>{{ end }}
+  {{ with .NextInSection }}<a class="older" href="{{ .RelPermalink }}"><span class="meta">Older</span><span class="post-nav-title">{{ .Title | markdownify }}</span></a>{{ end }}
 </nav>
 {{ end }}
 {{ end }}

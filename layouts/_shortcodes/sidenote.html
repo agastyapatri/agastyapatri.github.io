@@ -1,0 +1,7 @@
+{{- /* Numbered side note. Usage, inline in a paragraph:
+         Some claim.{{< sidenote >}}The note, with **Markdown** and $math$.{{< /sidenote >}} More text.
+       Wide screens: the note sits in the right margin beside its line.
+       Narrow screens: tap the number to show the note inline. Styles: "Sidenotes" in assets/css/main.css. */ -}}
+{{- $id := printf "sn-%d" .Ordinal -}}
+<label for="{{ $id }}" class="sidenote-ref" aria-label="Side note"></label><input type="checkbox" id="{{ $id }}" class="sidenote-toggle"><span class="sidenote">{{ .Inner | strings.TrimSpace | .Page.RenderString }}</span>
+{{- /**/ -}}

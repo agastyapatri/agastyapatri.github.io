@@ -2,6 +2,7 @@
 date        = '2026-11-29T10:01:02+05:30'
 draft       = false
 title       = 'On the design of a _very_ tiny LLM inference engine' 
+description = '_`qwen.c` part 1_'
 tags        = ["computers", "memory", "C"] 
 project     = 'qwen-c'
 +++
@@ -47,8 +48,8 @@ As of writing this post, the two major third party projects that `qwen.c` depend
 
 My build system is provided by CMake for future cross compilation needs. Ambitious, I know. The toolchain is: 
 - `cmake` version 4.3.0 (anything > 4.0.0 is supported)
-- `clang` version 23.15 as my compiler of choice.
-- `clangd` version 23.15 for LSP.
+- `clang` version 23.1.5 as my compiler of choice.
+- `clangd` version 23.1.5 for LSP.
 
 I'm building on Fedora, so `clang` uses `glibc` by default. Apple ships macOS with [`libSystem`](https://developer.apple.com/library/archive/documentation/System/Conceptual/ManPages_iPhoneOS/man3/intro.3.html), and I don't foresee any issues with cross compilation among the POSIX cousins as long as I don't use any GNU specific extensions or system calls. This needs more deliberation later though. 
 ## A note on C23
@@ -61,7 +62,7 @@ I've noticed that veterans of the language online tend to stick to older, battle
 | `[[nodiscard]]` and `[[nodiscard("msg")]]`        | Used to generate helpful compile time messages when the return state of a function is being ignored. This will be used extensively in the error handling strategy of the project. |
 | `#elifdef`                                        | Shorthand for `#elif defined(...)`.                                                                                                                                               |
 | `bool` / `true` / `false` as keywords             | `#include <stdbool.h` is now unnecessary.                                                                                                                                         |
-| `<stdckdint.h>` (`ckd_add`, `ckd_sub`, `ckd_mul`) | Replaces handwritten integer / floating point overflow checks.                                                                                                                    |
+| `<stdckdint.h>` (`ckd_add`, `ckd_sub`, `ckd_mul`) | Replaces handwritten integer overflow checks.                                                                                                                    |
 | `typeof`                                          | Resolves the type of an argument at compile time. Can be used for a type generic arena allocator instead of per-type-instantiation                                                |
 | `static_assert` on `constexpr`                    | Checking model invariants at compile time and deriving constants that size fixed arrays without relying on VLAs                                                                   |
 | `typedef enum: <type> {<enum_body>}`              | Fixing the sizes of enums.                                                                                                                                                        |

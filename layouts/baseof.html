@@ -6,7 +6,8 @@
 <body>
   {{- /* Two-column pages: the Writing and Projects indexes, and every project page. */}}
   {{- $cols := or (and (eq .Kind "section") (eq .Section "writing")) (eq .Section "projects") }}
-  <div class="wrap{{ if $cols }} wrap--wide{{ end }}">
+  {{- $notes := and .IsPage (or (.HasShortcode "sidenote") (.HasShortcode "marginnote")) }}
+  <div class="wrap{{ if $cols }} wrap--wide{{ end }}{{ if $notes }} wrap--notes{{ end }}">
     {{ partial "header.html" . }}
     <main id="main">
       {{ block "main" . }}{{ end }}
