@@ -1,0 +1,5 @@
+{{- /* Renders ```mermaid fenced blocks. The diagram source is emitted as text (Hugo's templates escape it) and drawn
+     client-side by static/mermaid/mermaid.min.js, which baseof.html loads only on pages that set
+     the hasMermaid flag below. */ -}}
+<pre class="mermaid">{{ .Inner }}</pre>
+{{- .Page.Store.Set "hasMermaid" true -}}

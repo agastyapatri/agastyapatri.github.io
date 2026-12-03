@@ -1,5 +1,12 @@
-{{- /* Renders $...$ / $$...$$ (and \(...\) / \[...\]) to HTML + MathML with KaTeX at build time. */ -}}
-{{- $opts := dict "output" "htmlAndMathml" "displayMode" (eq .Type "block") }}
+{{- /* Renders $...$ / $$...$$ (and \(...\) / \[...\]) to HTML + MathML with KaTeX at build time.
+     Macros: site-wide ones from params.math.macros in hugo.toml, then per-post ones from `macros`
+     in front matter (a post's definition wins on a name clash). Both are lists of [name, definition]
+     pairs, not maps, because Hugo lowercases param keys and macro names are case-sensitive. */ -}}
+{{- $macros := dict }}
+{{- range (site.Params.math.macros | default slice) | append (.Page.Params.macros | default slice) }}
+  {{- $macros = merge $macros (dict (index . 0) (index . 1)) }}
+{{- end }}
+{{- $opts := dict "output" "htmlAndMathml" "displayMode" (eq .Type "block") "macros" $macros }}
 {{- with try (transform.ToMath .Inner $opts) }}
   {{- with .Err }}
     {{- errorf "Could not render math with KaTeX: %s (%s)" . $.Position }}

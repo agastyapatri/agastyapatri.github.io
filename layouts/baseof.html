@@ -41,5 +41,37 @@
       });
     })();
   </script>
+  {{- /* Mermaid diagrams, only on pages with a ```mermaid block (flag set by render-codeblock-mermaid.html).
+       Colours come from the site's CSS tokens, and diagrams are redrawn when the theme toggles. */}}
+  {{- if .Store.Get "hasMermaid" }}
+  <script src="{{ "mermaid/mermaid.min.js" | relURL }}"></script>
+  <script>
+    (function () {
+      var root = document.documentElement;
+      var nodes = Array.prototype.slice.call(document.querySelectorAll("pre.mermaid"));
+      nodes.forEach(function (el) { el.dataset.src = el.textContent; });
+      function token(name) { return getComputedStyle(root).getPropertyValue(name).trim(); }
+      function draw() {
+        var bg = token("--bg"), fg = token("--fg"), box = token("--code-bg"), line = token("--muted"), rule = token("--rule");
+        mermaid.initialize({
+          startOnLoad: false,
+          theme: "base",
+          fontFamily: token("--serif"),
+          flowchart: { htmlLabels: true, curve: "basis" },
+          themeVariables: {
+            background: bg, primaryColor: box, primaryTextColor: fg, primaryBorderColor: line,
+            lineColor: line, secondaryColor: bg, tertiaryColor: bg,
+            clusterBkg: bg, clusterBorder: rule, titleColor: fg,
+            edgeLabelBackground: bg, textColor: fg, nodeTextColor: fg
+          }
+        });
+        nodes.forEach(function (el) { el.removeAttribute("data-processed"); el.textContent = el.dataset.src; });
+        mermaid.run({ nodes: nodes });
+      }
+      draw();
+      new MutationObserver(draw).observe(root, { attributes: true, attributeFilter: ["data-theme"] });
+    })();
+  </script>
+  {{- end }}
 </body>
 </html>

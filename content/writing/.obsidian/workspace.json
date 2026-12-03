@@ -186,11 +186,15 @@
       "daily-notes:Open today's daily note": false,
       "templates:Insert template": false,
       "command-palette:Open command palette": false,
-      "bases:Create new base": false
+      "bases:Create new base": false,
+      "obsidian-excalidraw-plugin:New drawing": false
     }
   },
   "active": "1ba5bdc2a3046d2d",
   "lastOpenFiles": [
+    "zz-t.md",
+    "qwen_c_part_3.md.tmp.74893.db90a13e612e",
+    "zz-macro-test.md",
     "underground_5_floating_point.md",
     "underground_4_processes_threads.md",
     "underground_3_virtual_memory.md",

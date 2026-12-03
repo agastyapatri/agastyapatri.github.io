@@ -212,6 +212,10 @@ pre {
 .highlight { margin-bottom: 1.15rem; }
 .highlight pre { margin: 0; }
 pre code { background: none; padding: 0; font-size: inherit; }
+/* Mermaid diagrams: drawn client-side into the <pre>; hide the raw source until then. */
+pre.mermaid { background: none; padding: 0; text-align: center; font-family: var(--serif); font-size: 0.85rem; }
+pre.mermaid:not([data-processed]) { visibility: hidden; }
+pre.mermaid svg { max-width: 100%; height: auto; }
 
 /* Syntax highlighting: deliberately quiet, ink + one accent */
 .chroma .c, .chroma .c1, .chroma .cm, .chroma .cs, .chroma .ch { color: var(--muted); font-style: italic; }
@@ -230,8 +234,11 @@ pre code { background: none; padding: 0; font-size: inherit; }
 .prose table {
   display: block; overflow-x: auto; border-collapse: collapse;
   font-size: 0.88rem; font-variant-numeric: lining-nums tabular-nums;
+  /* Shrink to content and centre in the column; still scrolls if wider than the column. */
+  width: fit-content; max-width: 100%; margin-inline: auto;
 }
 th, td { text-align: left; padding: 0.4rem 0.9rem 0.4rem 0; border-bottom: 1px solid var(--rule); vertical-align: top; }
+th:last-child, td:last-child { padding-right: 0; }
 th { font-weight: 600; border-bottom-color: var(--muted); }
 
 /* Footnotes */
