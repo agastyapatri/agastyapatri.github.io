@@ -1,0 +1,4 @@
+{{- /* Turns a Markdown string (a title or description) into plain text, for places that can't hold markup:
+       <title>, meta tags, social cards, RSS item titles. `_very_` -> "very", "`qwen.c`" -> "qwen.c".
+       Returns unescaped text; templates escape it again where they print it. */ -}}
+{{- return (. | markdownify | plainify | htmlUnescape | strings.TrimSpace) -}}

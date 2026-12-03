@@ -3,23 +3,23 @@
 
 @font-face {
   font-family: "Newsreader";
-  src: url("/fonts/Newsreader_14pt-Regular.woff2") format("woff2");
+  src: url("/fonts/Newsreader_14pt-Regular.latin.woff2") format("woff2");
   font-weight: 400; font-style: normal; font-display: swap;
 }
 @font-face {
   font-family: "Newsreader";
-  src: url("/fonts/Newsreader_14pt-Italic.woff2") format("woff2");
+  src: url("/fonts/Newsreader_14pt-Italic.latin.woff2") format("woff2");
   font-weight: 400; font-style: italic; font-display: swap;
 }
 /* Bold text uses Newsreader SemiBold (600), upright and italic. */
 @font-face {
   font-family: "Newsreader";
-  src: url("/fonts/Newsreader_14pt-SemiBold.woff2") format("woff2");
+  src: url("/fonts/Newsreader_14pt-SemiBold.latin.woff2") format("woff2");
   font-weight: 600; font-style: normal; font-display: swap;
 }
 @font-face {
   font-family: "Newsreader";
-  src: url("/fonts/Newsreader_14pt-SemiBoldItalic.woff2") format("woff2");
+  src: url("/fonts/Newsreader_14pt-SemiBoldItalic.latin.woff2") format("woff2");
   font-weight: 600; font-style: italic; font-display: swap;
 }
 @font-face {
@@ -333,6 +333,8 @@ th { font-weight: 600; border-bottom-color: var(--muted); }
 .post-nav a:hover { color: var(--accent); }
 .post-nav .older { text-align: right; margin-left: auto; }
 .post-nav-title { font-size: 0.9rem; line-height: 1.35; margin-top: 0.15rem; text-wrap: balance; }
+.post-nav--parts .post-nav-title { font-style: italic; }
+.post-nav--parts .post-nav-title em { font-style: normal; }
 
 ::selection { background: color-mix(in srgb, var(--accent) 22%, transparent); }
 :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }

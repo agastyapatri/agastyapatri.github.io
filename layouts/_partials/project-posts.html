@@ -1,4 +1,31 @@
 {{/* Context: a project page. Returns the writing posts tagged with
-     `project = "<this page's file name>"`, oldest first. */}}
+     `project = "<this page's file name>"`, in series order:
+
+       1. posts with `part = <number>` in front matter, by that number;
+       2. then posts without `part`, oldest first.
+
+     Parts are shown numbered 1, 2, 3, ... by position, so gaps in `part` (e.g. 1, 2, 5) are fine
+     and a draft hidden from the live site doesn't leave a hole. Two posts with the same `part` is an error. */}}
 {{- $posts := where (where site.RegularPages "Section" "writing") "Params.project" .File.ContentBaseName -}}
-{{- return $posts.ByDate -}}
+{{- $numbered := slice -}}
+{{- $unnumbered := slice -}}
+{{- $seen := dict -}}
+{{- range $posts.ByDate -}}
+  {{- if isset .Params "part" -}}
+    {{- $p := . -}}
+    {{- $n := int .Params.part -}}
+    {{- with index $seen (string $n) -}}
+      {{- errorf "project %q: %s and %s both set part = %d" $.File.ContentBaseName . $p.File.Path $n -}}
+    {{- end -}}
+    {{- $seen = merge $seen (dict (string $n) .File.Path) -}}
+    {{- $numbered = $numbered | append (slice (dict "n" $n "page" $p)) -}}
+  {{- else -}}
+    {{- $unnumbered = $unnumbered | append (slice .) -}}
+  {{- end -}}
+{{- end -}}
+{{- $ordered := slice -}}
+{{- range sort $numbered "n" -}}
+  {{- $ordered = $ordered | append (slice .page) -}}
+{{- end -}}
+{{- $ordered = $ordered | append $unnumbered -}}
+{{- return $ordered -}}

@@ -1,0 +1,36 @@
+{{- /* Open Graph and Twitter card tags. Replaces Hugo's built-in opengraph.html / twitter_cards.html, which print
+       titles and descriptions with their Markdown still in them.
+       Context: dict with "page", "title" and "desc" (plain text, from head.html). */ -}}
+{{- $p := .page }}
+{{- $images := partial "_funcs/get-page-images" $p }}
+<meta property="og:url" content="{{ $p.Permalink }}">
+<meta property="og:site_name" content="{{ site.Title }}">
+<meta property="og:title" content="{{ .title }}">
+{{- with .desc }}
+<meta property="og:description" content="{{ . }}">
+{{- end }}
+<meta property="og:locale" content="{{ replace (site.Language.Locale | default "en-US") "-" "_" }}">
+<meta property="og:type" content="{{ if $p.IsPage }}article{{ else }}website{{ end }}">
+{{- if $p.IsPage }}
+<meta property="article:section" content="{{ $p.Section }}">
+{{- with $p.PublishDate }}
+<meta property="article:published_time" content="{{ .Format "2006-01-02T15:04:05-07:00" }}">
+{{- end }}
+{{- with $p.Lastmod }}
+<meta property="article:modified_time" content="{{ .Format "2006-01-02T15:04:05-07:00" }}">
+{{- end }}
+{{- range $p.GetTerms "tags" }}
+<meta property="article:tag" content="{{ .LinkTitle }}">
+{{- end }}
+{{- end }}
+{{- range first 6 $images }}
+<meta property="og:image" content="{{ .Permalink }}">
+{{- end }}
+<meta name="twitter:card" content="{{ if $images }}summary_large_image{{ else }}summary{{ end }}">
+<meta name="twitter:title" content="{{ .title }}">
+{{- with .desc }}
+<meta name="twitter:description" content="{{ . }}">
+{{- end }}
+{{- range first 1 $images }}
+<meta name="twitter:image" content="{{ .Permalink }}">
+{{- end }}

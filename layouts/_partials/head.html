@@ -2,12 +2,17 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="light dark">
 <script>try{if(localStorage.getItem("theme")==="dark")document.documentElement.dataset.theme="dark"}catch(e){}</script>
-{{- $title := cond .IsHome site.Title (printf "%s · %s" .Title site.Title) }}
-<title>{{ $title }}</title>
-{{- $desc := cond .IsHome site.Params.description (.Description | default .Summary | plainify) }}
-<meta name="description" content="{{ $desc | plainify | truncate 160 }}">
+{{- /* Titles and descriptions may contain Markdown (`_very_`); strip it for the tab title, meta tags and social cards. */}}
+{{- $title := cond .IsHome site.Title (partial "plain.html" .Title) }}
+{{- $desc := "" }}
+{{- with .Description }}{{ $desc = partial "plain.html" . }}
+{{- else }}{{ if not .IsHome }}{{ $desc = .Summary | plainify | htmlUnescape | strings.TrimSpace }}{{ end }}
+{{- end }}
+{{- $desc = $desc | default site.Params.description }}
+<title>{{ if .IsHome }}{{ $title }}{{ else }}{{ $title }} · {{ site.Title }}{{ end }}</title>
+<meta name="description" content="{{ $desc | truncate 160 }}">
 <link rel="canonical" href="{{ .Permalink }}">
-<link rel="preload" href="{{ "fonts/Newsreader_14pt-Regular.woff2" | relURL }}" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="{{ "fonts/Newsreader_14pt-Regular.latin.woff2" | relURL }}" as="font" type="font/woff2" crossorigin>
 {{- $css := resources.Get "css/main.css" | minify | fingerprint }}
 <link rel="stylesheet" href="{{ $css.RelPermalink }}" integrity="{{ $css.Data.Integrity }}">
 {{- /* KaTeX styles, only on pages with math. Reading .WordCount renders the content first so the flag is set. */}}
@@ -16,8 +21,13 @@
 <link rel="stylesheet" href="{{ "katex/katex.min.css" | relURL }}">
 {{- end }}
 <link rel="icon" href="{{ "favicon.svg" | relURL }}" type="image/svg+xml">
+{{- /* Speculation rules: Chromium browsers fetch a same-site page once the pointer rests on its link (~200 ms)
+       or a finger touches it, so the click usually opens instantly. Pages are a few KB, so wasted fetches are cheap.
+       Other browsers ignore this. Prefetch only (no prerender), so no page script runs ahead of time. */}}
+<script type="speculationrules">
+{"prefetch":[{"where":{"and":[{"href_matches":"/*"},{"not":{"href_matches":"/*.xml"}}]},"eagerness":"moderate"}]}
+</script>
 {{- with .OutputFormats.Get "rss" }}
 <link rel="alternate" type="application/rss+xml" href="{{ .Permalink }}" title="{{ site.Title }}">
 {{- end }}
-{{ partial "opengraph.html" . }}
-{{ partial "twitter_cards.html" . }}
+{{ partial "social-meta.html" (dict "page" . "title" $title "desc" $desc) }}

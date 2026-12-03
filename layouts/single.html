@@ -1,6 +1,7 @@
 {{ define "main" }}
 {{- /* Posts with `project = "<slug>"` belong to content/projects/<slug>.md and get
-       a "Part n of m" line plus previous/next-part navigation. */ -}}
+       a "Part n of m" line plus previous/next-part navigation. Order: `part = <number>`
+       in front matter, else date (see _partials/project-posts.html). */ -}}
 {{- $project := false }}
 {{- $parts := slice }}
 {{- $idx := -1 }}
@@ -37,7 +38,7 @@
 </article>
 {{ if $project }}
 {{- if gt (len $parts) 1 }}
-<nav class="post-nav" aria-label="More in {{ $project.Title }}">
+<nav class="post-nav post-nav--parts" aria-label="More in {{ $project.Title }}">
   {{ if gt $idx 0 }}{{ with index $parts (sub $idx 1) }}<a href="{{ .RelPermalink }}"><span class="meta">Part {{ $idx }}</span><span class="post-nav-title">{{ .Title | markdownify }}</span></a>{{ end }}{{ else }}<span></span>{{ end }}
   {{ if lt (add $idx 1) (len $parts) }}{{ with index $parts (add $idx 1) }}<a class="older" href="{{ .RelPermalink }}"><span class="meta">Part {{ add $idx 2 }}</span><span class="post-nav-title">{{ .Title | markdownify }}</span></a>{{ end }}{{ end }}
 </nav>

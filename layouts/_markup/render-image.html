@@ -1,0 +1,43 @@
+{{- /* Renders Markdown images: ![alt](/diagrams/x.svg "optional title")
+       - loading="lazy" + decoding="async": images below the fold don't hold up the text.
+       - width/height read at build time, so the page doesn't jump when an image arrives
+         (main.css scales them with max-width: 100%; height: auto).
+         Works for files in static/ (SVG: width/height or viewBox; PNG/JPG/GIF/WebP: pixel size)
+         and for images next to a post in a page bundle. */ -}}
+{{- $src := .Destination }}
+{{- $w := 0 }}
+{{- $h := 0 }}
+{{- $u := urls.Parse .Destination }}
+{{- if not (or $u.Scheme $u.Host) }}
+  {{- with .Page.Resources.Get $u.Path }}
+    {{- /* Image next to the post, in a page bundle. */}}
+    {{- $src = .RelPermalink }}
+    {{- if and (eq .ResourceType "image") (ne .MediaType.SubType "svg") }}{{ $w = .Width }}{{ $h = .Height }}{{ end }}
+  {{- else }}
+    {{- with $u.Path }}{{ if hasPrefix . "/" }}
+      {{- /* File under static/. */}}
+      {{- $file := path.Join "static" . }}
+      {{- if fileExists $file }}
+        {{- if strings.HasSuffix (lower $file) ".svg" }}
+          {{- $tag := index (findRE `<svg[^>]*>` (os.ReadFile $file) 1) 0 | default "" }}
+          {{- $sw := index (findRESubmatch `\swidth="([0-9.]+)(px)?"` $tag 1) 0 1 | default "" }}
+          {{- $sh := index (findRESubmatch `\sheight="([0-9.]+)(px)?"` $tag 1) 0 1 | default "" }}
+          {{- if and $sw $sh }}
+            {{- $w = math.Round (float $sw) }}{{ $h = math.Round (float $sh) }}
+          {{- else }}
+            {{- with index (findRESubmatch `viewBox="\s*[-0-9.]+[\s,]+[-0-9.]+[\s,]+([0-9.]+)[\s,]+([0-9.]+)\s*"` $tag 1) 0 }}
+              {{- $w = math.Round (float (index . 1)) }}{{ $h = math.Round (float (index . 2)) }}
+            {{- end }}
+          {{- end }}
+        {{- else if findRE `(?i)\.(png|jpe?g|gif|webp)$` $file }}
+          {{- with images.Config $file }}{{ $w = .Width }}{{ $h = .Height }}{{ end }}
+        {{- end }}
+      {{- end }}
+    {{- end }}{{ end }}
+  {{- end }}
+{{- end -}}
+<img src="{{ $src | safeURL }}" alt="{{ .PlainText }}"
+  {{- with .Title }} title="{{ . }}"{{ end }}
+  {{- if and $w $h }} width="{{ int $w }}" height="{{ int $h }}"{{ end }}
+  {{- range $k, $v := .Attributes }}{{ if $v }} {{ $k | htmlEscape }}="{{ $v }}"{{ end }}{{ end }} loading="lazy" decoding="async">
+{{- /**/ -}}
