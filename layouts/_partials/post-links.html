@@ -1,0 +1,32 @@
+{{- /* Context: a page. Returns the writing posts it links to, in order of first appearance, without repeats.
+
+     Read from the raw Markdown, so it works before (and without) rendering the page. Recognised links:
+       [text](/writing/some_post/)                       site-relative URL
+       [text](https://agastyapatri.com/writing/...)      absolute URL on this site
+       [text](some_post.md), [text](../writing/x.md)     relative file path (how Obsidian writes them)
+       {{< ref "some_post" >}}, {{< relref "..." >}}      Hugo shortcodes
+     #fragments are ignored. Links to drafts resolve only when drafts are being built, so on the live site
+     a link to an unpublished post simply doesn't count. */ -}}
+{{- $page := . -}}
+{{- $base := strings.TrimSuffix "/" site.BaseURL -}}
+{{- $targets := slice -}}
+{{- range findRESubmatch `\]\(\s*<?([^)\s>]+)` .RawContent -}}
+  {{- $targets = $targets | append (index . 1) -}}
+{{- end -}}
+{{- range findRESubmatch `\{\{[<%]\s*(?:rel)?ref\s+"([^"]+)"` .RawContent -}}
+  {{- $targets = $targets | append (index . 1) -}}
+{{- end -}}
+{{- $out := slice -}}
+{{- range $targets -}}
+  {{- $t := index (split . "#") 0 | strings.TrimPrefix $base | strings.TrimSuffix "/" -}}
+  {{- if and $t (not (strings.Contains $t ":")) (not (strings.Contains $t "{")) -}}
+    {{- $to := false -}}
+    {{- if hasPrefix $t "/" }}{{ $to = site.GetPage $t }}{{ else }}{{ $to = $page.GetPage $t }}{{ end -}}
+    {{- with $to -}}
+      {{- if and .IsPage (eq .Section "writing") (ne . $page) (not (in $out .)) -}}
+        {{- $out = $out | append (slice .) -}}
+      {{- end -}}
+    {{- end -}}
+  {{- end -}}
+{{- end -}}
+{{- return $out -}}

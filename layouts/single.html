@@ -11,6 +11,36 @@
   {{- $parts = partial "project-posts.html" $project }}
   {{- range $i, $e := $parts }}{{ if eq $e $ }}{{ $idx = $i }}{{ end }}{{ end }}
 {{- end }}
+{{- /* Graph of the posts this one links to (_partials/post-links.html), drawn by assets/js/graph.js in a
+       popup opened from the icon beside the title. Posts that link to nothing get no graph.
+       "edges" are links between those linked posts, as index pairs {a, b} (a < b) into "links",
+       one per pair whichever way round (or both ways) the link goes. */ -}}
+{{- $graph := false }}
+{{- if eq .Section "writing" }}
+  {{- with partialCached "post-links.html" . .RelPermalink }}
+    {{- $leaves := . }}
+    {{- $nodes := slice }}
+    {{- range $leaves }}{{ $nodes = $nodes | append (slice (partial "graph-node.html" .)) }}{{ end }}
+    {{- $edges := slice }}
+    {{- $seen := dict }}
+    {{- range $i, $a := $leaves }}
+      {{- range partialCached "post-links.html" $a $a.RelPermalink }}
+        {{- $b := . }}
+        {{- range $j, $c := $leaves }}
+          {{- if and (eq $c $b) (ne $i $j) }}
+            {{- $key := cond (lt $i $j) (printf "e%d_%d" $i $j) (printf "e%d_%d" $j $i) }}
+            {{- if not (index $seen $key) }}
+              {{- $seen = merge $seen (dict $key true) }}
+              {{- $edges = $edges | append (dict "a" (cond (lt $i $j) $i $j) "b" (cond (lt $i $j) $j $i)) }}
+            {{- end }}
+          {{- end }}
+        {{- end }}
+      {{- end }}
+    {{- end }}
+    {{- $graph = dict "center" (partial "graph-node.html" $) "links" $nodes "edges" $edges }}
+    {{- $.Store.Set "hasGraph" true }}
+  {{- end }}
+{{- end }}
 <article>
   <header class="post-header">
     {{- if $project }}
@@ -23,7 +53,19 @@
         {{ range $i, $t := . }}{{ if $i }}, {{ end }}<a href="{{ $t.RelPermalink }}">{{ $t.LinkTitle }}</a>{{ end }}
       {{- end }}
     </p>
+    {{- if $graph }}
+    <div class="post-title-row">
+      <h1>{{ .Title | markdownify }}</h1>
+      {{- /* Icon: "topology-ring-2" from Tabler Icons (https://tabler.io/icons), MIT licence, (c) Paweł Kuna.
+             Hidden until graph.js runs, since the popup needs it. */}}
+      <button type="button" class="graph-toggle" aria-label="Graph view" aria-haspopup="dialog" aria-controls="post-graph" hidden>
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 6a2 2 0 1 0 -4 0a2 2 0 0 0 4 0z"/><path d="M7 18a2 2 0 1 0 -4 0a2 2 0 0 0 4 0z"/><path d="M21 18a2 2 0 1 0 -4 0a2 2 0 0 0 4 0z"/><path d="M7 18h10"/><path d="M18 16l-5 -8"/><path d="M11 8l-5 8"/></svg>
+        <span class="graph-tip" aria-hidden="true">graph view</span>
+      </button>
+    </div>
+    {{- else }}
     <h1>{{ .Title | markdownify }}</h1>
+    {{- end }}
     {{ with .Description }}<p class="dek">{{ . | markdownify }}</p>{{ end }}
   </header>
   {{- if and (eq .Section "writing") (in .TableOfContents "<li>") }}
@@ -36,6 +78,16 @@
     {{ .Content }}
   </div>
 </article>
+{{- if $graph }}
+<dialog class="graph-dialog" id="post-graph" aria-labelledby="post-graph-label">
+  <div class="graph-head">
+    <span class="graph-label" id="post-graph-label">Linked posts</span>
+    <button type="button" class="graph-close" aria-label="Close graph">&times;</button>
+  </div>
+  <div class="graph-canvas"></div>
+</dialog>
+<script type="application/json" id="graph-data">{{ $graph | jsonify | safeJS }}</script>
+{{- end }}
 {{ if $project }}
 {{- if gt (len $parts) 1 }}
 <nav class="post-nav post-nav--parts" aria-label="More in {{ $project.Title }}">

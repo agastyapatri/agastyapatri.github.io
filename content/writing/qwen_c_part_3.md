@@ -66,6 +66,8 @@ x &\leftarrow x + W_{\text{down}}\, a &&\in \mathbb{R}^{896}
 For [`qwen.c`](https://github.com/agastyapatri/qwen.c), I'm targeting the 0.5B variant of the [qwen-2.5](https://qwen.ai/blog?id=qwen2.5-llm)
 LLM. This post is an elucidation of the actual structure and data-flow of the model from the input of token ids to the output logits. The tokenization discussion will be treated differently.
 
+Every formula here is also collected in [The mathematics of an LLM forward pass](/writing/underground_llm_math/), and the notation is defined in the [glossary of mathematics](/writing/underground_6_ml_glossary/).
+
 To start with, here is a breakdown of the model's architectural parameters which dicate the final paramter count:  
 
 | Parameter                    | Symbol        | Value     |
@@ -74,7 +76,7 @@ To start with, here is a breakdown of the model's architectural parameters which
 | Hidden dimension             | $d$           | 896       |
 | Decoder layers               | $L$           | 24        |
 | Query heads                  | $n_q$         | 14        |
-| Key/value heads (GQA)        | $n_{kv}$      | 2         |
+| Key/value heads ([GQA](/writing/underground_understanding_gqa/)) | $n_{kv}$      | 2         |
 | Head dimension               | $d_h$         | 64        |
 | MLP intermediate size        | $d_{ff}$      | 4864      |
 | MLP activation               |               | SwiGLU    |

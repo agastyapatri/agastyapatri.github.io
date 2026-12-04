@@ -41,6 +41,12 @@
       });
     })();
   </script>
+  {{- /* Post graph popup, only on posts that link to other posts (flag set in single.html).
+       graph.js is small; it fetches d3 only when the reader first opens the graph. */}}
+  {{- if .Store.Get "hasGraph" }}
+  {{- $graphJS := resources.Get "js/graph.js" | minify | fingerprint }}
+  <script src="{{ $graphJS.RelPermalink }}" integrity="{{ $graphJS.Data.Integrity }}" data-d3="{{ "d3/d3.min.js" | relURL }}" defer></script>
+  {{- end }}
   {{- /* Mermaid diagrams, only on pages with a ```mermaid block (flag set by render-codeblock-mermaid.html).
        Colours come from the site's CSS tokens, and diagrams are redrawn when the theme toggles. */}}
   {{- if .Store.Get "hasMermaid" }}

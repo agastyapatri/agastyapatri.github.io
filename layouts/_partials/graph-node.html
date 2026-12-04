@@ -1,0 +1,11 @@
+{{- /* Context: a writing post. Returns its node for the post graph (assets/js/graph.js):
+     title (plain text), url, and group: the position of its project among all projects sorted by title, which
+     picks the dot colour (--graph-0 ... --graph-4 in main.css), or -1 if the post has no project. */ -}}
+{{- $group := -1 -}}
+{{- with .Params.project -}}
+  {{- $slug := . -}}
+  {{- range $i, $p := (site.GetPage "/projects").Pages.ByTitle -}}
+    {{- if eq $p.File.ContentBaseName $slug }}{{ $group = $i }}{{ end -}}
+  {{- end -}}
+{{- end -}}
+{{- return dict "title" (partial "plain.html" .Title) "url" .RelPermalink "group" $group -}}

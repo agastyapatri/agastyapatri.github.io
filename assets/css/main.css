@@ -35,13 +35,15 @@
 
 /* Light is the default theme. The toggle in the header sets data-theme="dark". */
 :root {
-  --bg: #f6eee0;        /* warm paper */
+  --bg: #e3cdaf;        /* warm paper */
   --fg: #24211d;        /* ink */
   --muted: #6f6a62;     /* dates, tags, captions */
   --accent: #8f3a1d;    /* links: one colour, used sparingly */
   --rule: #e4d9c6;      /* hairlines */
-  --code-bg: #eee4d2;
+  --code-bg: #e3cdaf;
   --lede-em: #a0603e;   /* italics in section intros: soft clay */
+  /* Post graph dots, one per project (projects sorted by title, cycling after 5) */
+  --graph-0: #8f3a1d; --graph-1: #55632a; --graph-2: #35566f; --graph-3: #6e3f5c; --graph-4: #86600f;
   --serif: "Newsreader", serif;
   --mono: "JetBrains Mono", ui-monospace, "SFMono-Regular", Menlo, monospace;
   --measure: 40rem;     /* column width, about 68 characters */
@@ -51,6 +53,7 @@
   --bg: #1d2021; --fg: #e7e3db; --muted: #9b968d;
   --accent: #e39a78; --rule: #34383a; --code-bg: #262a2b;
   --lede-em: #d4b483;
+  --graph-0: #e39a78; --graph-1: #b5bf7a; --graph-2: #8fb0cc; --graph-3: #c99ab8; --graph-4: #d9b25e;
   color-scheme: dark;
 }
 
@@ -324,6 +327,100 @@ th { font-weight: 600; border-bottom-color: var(--muted); }
   .cols-list li { margin-bottom: 2.5rem; }
 }
 
+/* Post graph (layouts/single.html, assets/js/graph.js): a popup card, this post in the centre,
+   the posts it links to around it. All colours are tokens, so the theme toggle restyles it with no redraw. */
+.post-title-row { display: flex; align-items: flex-start; gap: 1rem; }
+.post-title-row h1 { flex: 1; min-width: 0; }
+/* The icon is sized in ems of the title (font-size matches h1, incl. the phone size below) so its strokes run
+   from the capitals' top to the baseline: Newsreader caps are 0.69em tall, and the icon's ink fills 18 of its
+   24 units, so 0.69 × 24/18 = 0.92em. The ink then starts 0.12em down the svg, level with the cap tops.
+   The button is larger than the icon (an easier target) and pulled back with negative margins. */
+.graph-toggle {
+  position: relative; flex-shrink: 0; font-size: 2rem;
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 1.32em; height: 1.32em; margin: -0.2em -0.2em 0 0; padding: 0;
+  background: none; border: 0; border-radius: 50%; cursor: pointer; color: var(--muted);
+  transition: color 0.15s;
+}
+.graph-toggle[hidden] { display: none; }
+.graph-toggle svg { width: 0.92em; height: 0.92em; }
+.graph-toggle:focus-visible { color: var(--fg); }
+/* "graph view" label under the icon on hover (mouse only, so it doesn't stick after a tap) or keyboard focus */
+.graph-tip {
+  position: absolute; top: calc(100% + 0.25rem); right: 0;
+  padding: 0.1rem 0.45rem; border-radius: 3px; white-space: nowrap;
+  font-family: var(--serif); font-size: 0.75rem; line-height: 1.5; letter-spacing: 0.02em;
+  color: var(--bg); background: var(--fg);
+  opacity: 0; pointer-events: none; transition: opacity 0.15s;
+}
+.graph-toggle:focus-visible .graph-tip { opacity: 1; }
+@media (hover: hover) {
+  .graph-toggle:hover { color: var(--fg); }
+  .graph-toggle:hover .graph-tip { opacity: 1; transition-delay: 0.25s; }
+}
+.graph-dialog {
+  width: min(36rem, calc(100vw - 2rem)); height: min(28rem, calc(100svh - 4rem));
+  padding: 0; border: 1px solid color-mix(in srgb, var(--fg) 18%, transparent); border-radius: 6px;
+  background: var(--bg); color: var(--fg);
+  box-shadow: 0 12px 40px rgb(0 0 0 / 0.18);
+}
+.graph-dialog[open] { display: flex; flex-direction: column; }
+.graph-dialog::backdrop { background: rgb(0 0 0 / 0.25); }
+/* Quick fade in and out, card and backdrop together. Fade in: @starting-style gives the value to fade from.
+   Fade out: graph.js adds .is-closing, waits for the fade (FADE there, keep in step with 0.12s here),
+   then closes the dialog. */
+.graph-dialog, .graph-dialog::backdrop { transition: opacity 0.12s ease-out; }
+.graph-dialog.is-closing, .graph-dialog.is-closing::backdrop { opacity: 0; }
+@starting-style {
+  .graph-dialog[open], .graph-dialog[open]::backdrop { opacity: 0; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .graph-dialog, .graph-dialog::backdrop { transition: none; }
+}
+/* Phones: about half the screen, so the article stays visible behind and there's room to tap out. */
+@media (max-width: 34rem) { .graph-dialog { height: min(26rem, 55svh); } }
+.graph-head {
+  display: flex; align-items: center; justify-content: space-between;
+  padding: 0.45rem 0.5rem 0 1rem;
+}
+.graph-label {
+  font-size: 0.75rem; font-weight: 600; text-transform: uppercase; letter-spacing: 0.12em; color: var(--muted);
+}
+.graph-close {
+  width: 2rem; height: 2rem; padding: 0; border: 0; border-radius: 50%; background: none; cursor: pointer;
+  font: inherit; font-size: 1.4rem; line-height: 1; color: var(--muted);
+}
+.graph-close:hover { color: var(--fg); background: var(--code-bg); }
+.graph-canvas {
+  flex: 1; min-height: 0; position: relative;
+  display: flex; align-items: center; justify-content: center; color: var(--muted); font-size: 0.85rem;
+}
+.graph-svg { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+.graph-link { stroke: var(--muted); stroke-opacity: 0.45; stroke-width: 1.2; transition: opacity 0.15s, stroke-opacity 0.15s; }
+.graph-link--side { stroke-opacity: 0.3; }  /* links between linked posts: a step quieter than the spokes */
+.graph-node { cursor: grab; touch-action: none; transition: opacity 0.15s; }
+.graph-svg.is-dragging, .graph-svg.is-dragging .graph-node { cursor: grabbing; }
+.graph-hit { fill: none; pointer-events: all; }
+.graph-node circle { fill: var(--muted); stroke: var(--bg); stroke-width: 2; }
+.graph-g0 circle { fill: var(--graph-0); }
+.graph-g1 circle { fill: var(--graph-1); }
+.graph-g2 circle { fill: var(--graph-2); }
+.graph-g3 circle { fill: var(--graph-3); }
+.graph-g4 circle { fill: var(--graph-4); }
+.graph-node.is-current circle { stroke: var(--fg); stroke-width: 1.5; }
+.graph-node text {
+  font-family: var(--serif); font-size: 12px; text-anchor: middle; fill: var(--fg);
+  paint-order: stroke; stroke: var(--bg); stroke-width: 4px; stroke-linejoin: round;
+}
+.graph-node.is-current text { font-weight: 600; }
+a.graph-node text { fill: var(--accent); }
+a.graph-node:hover text { text-decoration: underline; }
+.graph-node:focus { outline: none; }
+.graph-node:focus-visible circle { stroke: var(--accent); stroke-width: 2.5; }
+.graph-svg.is-focused .graph-node:not(.is-hi) { opacity: 0.25; }
+.graph-svg.is-focused .graph-link:not(.is-hi) { opacity: 0.2; }
+.graph-svg.is-focused .graph-link.is-hi { stroke-opacity: 0.9; }
+
 /* Prev / next */
 .post-nav {
   display: flex; justify-content: space-between; gap: 1.5rem;
@@ -342,6 +439,6 @@ th { font-weight: 600; border-bottom-color: var(--muted); }
 @media (max-width: 34rem) {
   .wrap { padding-top: 1.5rem; }
   .site-header { margin-bottom: 2.25rem; }
-  h1 { font-size: 1.75rem; }
+  h1, .graph-toggle { font-size: 1.75rem; }
   .portrait { width: 4.5rem; height: 4.5rem; }
 }
