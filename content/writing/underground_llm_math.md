@@ -52,10 +52,52 @@ $$
 
 $q$ is read as $n_h = 14$ heads of $d_h = 64$; $k$ and $v$ as $n_{kv} = 2$ heads of 64.
 
-## Rotary positional embeddings (RoPE)
+## [Rotary positional embeddings (RoPE)](https://gradientupdate.substack.com/p/implementing-the-modern-llm-stack?utm_campaign=post-expanded-share&utm_medium=web&triedRedirect=true)
+Attention computes $\mathrm{score} = q \dot k$ for every pair of tokens, and that dot product has no idea where either token sits. The scores are identical no matter the ordering of tokesn within the sequence. This is a fundamental flaw, as the positions of the tokens are ignored completely and the relative distance among tokes does not matter. The LLM needs a way to encode ordering of tokens within the sequence.
 
-Position enters the model only through RoPE, which rotates pairs of components of $q$ and $k$ by an
-angle that depends on the token's position $p$.
+**What RoPE does:** RoPE rotates the $\vec{q}$ and $\vec{k}$ vectors by an angle that depends on the tokens position. It splits the 64 dimension head vector into 32 pairs and treats each pair as a point in 2D space. In a given pair $i$, the point at position $m$ is rotated by an angle $m \cdot \omega_i = \theta^{\frac{-2i}{64}}; \qquad \theta = 10^6$ 
+
+The key property is that a rotation by $m_{\alpha}$ dotted iwth a rotation by $n_{\alpha}$ depends only on the gap $m - n$. This means that $q_{m} \cdot k_{n}$ carries **relative** position for free, despite each vector being rotated by its own absolute position. The 32 frequencies range from fast to slow. **Some pairs resolve nearby tokens and others track long range distance**. 
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 
 ### Frequencies
 

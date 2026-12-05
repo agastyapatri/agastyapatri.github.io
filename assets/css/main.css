@@ -207,27 +207,57 @@ code, pre { font-family: var(--mono); }
   font-size: 0.82em; background: var(--code-bg); padding: 0.1em 0.3em; border-radius: 3px;
   overflow-wrap: break-word;
 }
+/* Code blocks sit on the page itself (no panel). Each block shrinks to its longest line and is
+   centred in the column; lines stay left-aligned inside it. Too-wide blocks fill the column and scroll. */
 pre {
   font-size: 0.78rem; line-height: 1.55;
-  background: var(--code-bg); padding: 0.9rem 1rem; border-radius: 4px;
+  background: none; padding: 0.4rem 0;
   overflow-x: auto; -webkit-overflow-scrolling: touch;
 }
+pre:not(.mermaid) { width: fit-content; max-width: 100%; margin-inline: auto; }
 .highlight { margin-bottom: 1.15rem; }
-.highlight pre { margin: 0; }
+.highlight pre { margin-block: 0; }
 pre code { background: none; padding: 0; font-size: inherit; }
 /* Mermaid diagrams: drawn client-side into the <pre>; hide the raw source until then. */
 pre.mermaid { background: none; padding: 0; text-align: center; font-family: var(--serif); font-size: 0.85rem; }
 pre.mermaid:not([data-processed]) { visibility: hidden; }
 pre.mermaid svg { max-width: 100%; height: auto; }
 
-/* Syntax highlighting: deliberately quiet, ink + one accent */
-.chroma .c, .chroma .c1, .chroma .cm, .chroma .cs, .chroma .ch { color: var(--muted); font-style: italic; }
-.chroma .k, .chroma .kd, .chroma .kn, .chroma .kr, .chroma .kc, .chroma .kp, .chroma .cp, .chroma .cpf { font-weight: 700; }
-.chroma .kt, .chroma .nc { color: var(--accent); }
-.chroma .s, .chroma .s1, .chroma .s2, .chroma .sc, .chroma .sb, .chroma .se, .chroma .sa,
-.chroma .m, .chroma .mi, .chroma .mf, .chroma .mh, .chroma .il { color: var(--accent); opacity: 0.85; }
-.chroma .gd { color: #b3261e; }
-.chroma .gi { color: #2e7d32; }
+/* Syntax highlighting. Dark = Neovim's retrobox (exact hex values, same group mapping).
+   Light = gruvbox-material light hues, darkened to >= 4.5:1 contrast on the tan paper.
+   Chroma token class -> Vim group noted on each rule. Punctuation is toned down on purpose. */
+:root {
+  --sx-fg: #654735;      /* Normal */
+  --sx-comment: #6f6a62; /* Comment */
+  --sx-punct: #7a6a5c;   /* Delimiter (toned down) */
+  --sx-red: #983a3a;     /* Statement, Keyword, SpecialChar */
+  --sx-yellow: #7d4f06;  /* Type */
+  --sx-green: #555e24;   /* Function, String */
+  --sx-aqua: #3c614a;    /* Operator, PreProc */
+  --sx-blue: #3a5f67;    /* Identifier */
+  --sx-purple: #774c67;  /* Constant, Number, Boolean */
+  --sx-orange: #8e4407;  /* Special */
+}
+:root[data-theme="dark"] {
+  --sx-fg: #ebdbb2; --sx-comment: #928374; --sx-punct: #a89984;
+  --sx-red: #fb5944; --sx-yellow: #fabd2f; --sx-green: #b8bb26; --sx-aqua: #8ec07c;
+  --sx-blue: #83a598; --sx-purple: #d3869b; --sx-orange: #fe8019;
+}
+.chroma { color: var(--sx-fg); }
+.chroma .c, .chroma .c1, .chroma .cm, .chroma .cs, .chroma .ch { color: var(--sx-comment); }
+.chroma .p { color: var(--sx-punct); }
+.chroma .k, .chroma .kd, .chroma .kn, .chroma .kr, .chroma .kp, .chroma .nl, .chroma .se, .chroma .ow { color: var(--sx-red); }
+.chroma .kt, .chroma .nc { color: var(--sx-yellow); }
+.chroma .nf, .chroma .fm { color: var(--sx-green); font-weight: 700; }
+.chroma .s, .chroma .s1, .chroma .s2, .chroma .sc, .chroma .sb, .chroma .sa, .chroma .sd, .chroma .sh, .chroma .si, .chroma .cpf { color: var(--sx-green); }
+.chroma .m, .chroma .mi, .chroma .mf, .chroma .mh, .chroma .mb, .chroma .mo, .chroma .il,
+.chroma .kc, .chroma .nb, .chroma .bp, .chroma .no { color: var(--sx-purple); }
+.chroma .o, .chroma .cp, .chroma .nd { color: var(--sx-aqua); }
+.chroma .na, .chroma .nv, .chroma .vi, .chroma .nt { color: var(--sx-blue); }
+.chroma .sr, .chroma .ss, .chroma .ne { color: var(--sx-orange); }
+.chroma .gd { color: var(--sx-red); }
+.chroma .gi { color: var(--sx-green); }
+.chroma .err { color: inherit; background: none; }
 .chroma .hl { background: var(--rule); display: block; }
 
 /* Math (KaTeX): long display equations scroll on their own instead of widening the page */
