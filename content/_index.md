@@ -6,5 +6,5 @@ author = "Agastya Patri"
 
 I'm Agastya, a research engineer at Simulia, where I use neural networks to make physics simulations faster and easier to iterate on. Lately I've been obsessed with ML systems: building them from scratch with as few tools as possible, to learn how their innards actually work. This is my little corner of the internet, where I write about tech, life, art, and whatever else I'm taken with at the moment.
 
-You can also find me on [substack](https://substack.com/@agastyapatri) and [twitter](https://x.com/irtapaytsaga). Come say hi!    
+You can also find me on [substack](https://substack.com/@agastyapatri), [twitter](https://x.com/irtapaytsaga) and [GitHub](https://github.com/agastyapatri). Come say hi!    
 
