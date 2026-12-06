@@ -11,16 +11,34 @@
   {{- $parts = partial "project-posts.html" $project }}
   {{- range $i, $e := $parts }}{{ if eq $e $ }}{{ $idx = $i }}{{ end }}{{ end }}
 {{- end }}
-{{- /* Graph of the posts this one links to (_partials/post-links.html), drawn by assets/js/graph.js in a
-       popup opened from the icon beside the title. Posts that link to nothing get no graph.
-       "edges" are links between those linked posts, as index pairs {a, b} (a < b) into "links",
+{{- /* Graph of the posts this one links to (_partials/post-links.html), plus, in a series, the previous and
+       next parts, drawn by assets/js/graph.js in a popup opened from the icon beside the title. Posts with
+       nothing to show get no graph. "links" are the nodes round the ring; a previous/next part carries
+       "series" ("prev" or "next") and "part" (its number), whether or not this post also links to it.
+       "edges" are links between those nodes, as index pairs {a, b} (a < b) into "links",
        one per pair whichever way round (or both ways) the link goes. */ -}}
 {{- $graph := false }}
 {{- if eq .Section "writing" }}
-  {{- with partialCached "post-links.html" . .RelPermalink }}
-    {{- $leaves := . }}
+  {{- $prev := false }}
+  {{- $next := false }}
+  {{- if ge $idx 0 }}
+    {{- if gt $idx 0 }}{{ $prev = index $parts (sub $idx 1) }}{{ end }}
+    {{- if lt (add $idx 1) (len $parts) }}{{ $next = index $parts (add $idx 1) }}{{ end }}
+  {{- end }}
+  {{- $leaves := slice }}
+  {{- with $prev }}{{ $leaves = $leaves | append (slice .) }}{{ end }}
+  {{- range partialCached "post-links.html" . .RelPermalink }}
+    {{- if and (ne . $prev) (ne . $next) }}{{ $leaves = $leaves | append (slice .) }}{{ end }}
+  {{- end }}
+  {{- with $next }}{{ $leaves = $leaves | append (slice .) }}{{ end }}
+  {{- with $leaves }}
     {{- $nodes := slice }}
-    {{- range $leaves }}{{ $nodes = $nodes | append (slice (partial "graph-node.html" .)) }}{{ end }}
+    {{- range $leaves }}
+      {{- $n := partial "graph-node.html" . }}
+      {{- if eq . $prev }}{{ $n = merge $n (dict "series" "prev" "part" $idx) }}{{ end }}
+      {{- if eq . $next }}{{ $n = merge $n (dict "series" "next" "part" (add $idx 2)) }}{{ end }}
+      {{- $nodes = $nodes | append (slice $n) }}
+    {{- end }}
     {{- $edges := slice }}
     {{- $seen := dict }}
     {{- range $i, $a := $leaves }}

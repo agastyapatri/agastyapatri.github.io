@@ -1,4 +1,5 @@
-// Post graph popup (layouts/single.html): this post in the centre, the posts it links to in a ring around it.
+// Post graph popup (layouts/single.html): this post in the centre, the posts it links to in a ring around it,
+// and, in a series, the previous and next parts (marked with their own colour and a "← Part n" / "Part n →" line).
 // Dots can be dragged and spring back. d3 (static/d3/) is fetched the first time the popup opens.
 // Colours, dimming and theme switching are all CSS (main.css, "Post graph"), so nothing here redraws on toggle.
 (function () {
@@ -99,26 +100,38 @@
     var leaves = nodes.slice(1);
     // Spokes join the centre to each linked post; side links join linked posts that link to each other.
     // Only spokes are springs: side links are drawn but don't pull, so the ring stays even at rest.
-    var spokes = leaves.map(function (d) { return { source: center, target: d }; });
+    var spokes = leaves.map(function (d) { return { source: center, target: d, series: !!d.series }; });
     var sides = (data.edges || []).map(function (e) { return { source: leaves[e.a], target: leaves[e.b], side: true }; });
     var links = spokes.concat(sides);
-    nodes.forEach(function (d) { d.lines = wrapTitle(d.title); d.nbrs = new Set(); });
+    nodes.forEach(function (d) {
+      d.lines = wrapTitle(d.title);
+      if (d.series === "prev") d.lines.unshift("← Part " + d.part);
+      if (d.series === "next") d.lines.unshift("Part " + d.part + " →");
+      d.nbrs = new Set();
+    });
     sides.forEach(function (l) { l.source.nbrs.add(l.target); l.target.nbrs.add(l.source); });
 
     // Ring order: walk each group of connected posts depth-first so linked posts sit next to each other
-    // and their side links stay short instead of cutting across the centre.
+    // and their side links stay short instead of cutting across the centre. The previous part goes first and the
+    // next part last, which puts them at the two ends of the ring's bottom (left and right of the centre with
+    // nothing else on the ring), so the series reads left to right.
     var ring = [], placed = new Set();
+    var nextPart = leaves.filter(function (d) { return d.series === "next"; })[0];
+    if (nextPart) placed.add(nextPart);
     function visit(d) {
       if (placed.has(d)) return;
       placed.add(d); ring.push(d);
       leaves.forEach(function (n) { if (d.nbrs.has(n)) visit(n); });
     }
     leaves.forEach(visit);
+    if (nextPart) ring.push(nextPart);
 
     var svg = d3.select(canvas).append("svg").attr("class", "graph-svg");
     var root = svg.append("g");
     var link = root.append("g").selectAll("line").data(links).join("line")
-      .attr("class", function (l) { return "graph-link" + (l.side ? " graph-link--side" : ""); });
+      .attr("class", function (l) {
+        return "graph-link" + (l.side ? " graph-link--side" : "") + (l.series ? " graph-link--series" : "");
+      });
     var node = root.append("g").selectAll("g").data(nodes).join(function (enter) {
       // Linked posts are real links; the centre is this page, so it isn't.
       return enter.append(function (d) {
@@ -126,7 +139,8 @@
       });
     })
       .attr("class", function (d) {
-        return "graph-node" + (d.center ? " is-current" : "") + (d.group >= 0 ? " graph-g" + (d.group % 5) : "");
+        return "graph-node" + (d.center ? " is-current" : "") + (d.group >= 0 ? " graph-g" + (d.group % 5) : "") +
+          (d.series ? " is-series" : "");
       })
       .attr("href", function (d) { return d.center ? null : d.url; })
       .attr("aria-current", function (d) { return d.center ? "page" : null; });
@@ -136,7 +150,8 @@
     node.append("circle").attr("r", function (d) { return d.r; });
     var label = node.append("text");
     label.selectAll("tspan").data(function (d) { return d.lines; }).join("tspan")
-      .attr("x", 0).attr("dy", function (_, i) { return i ? LINE : 0; }).text(function (l) { return l; });
+      .attr("x", 0).attr("dy", function (_, i) { return i ? LINE : 0; }).text(function (l) { return l; })
+      .attr("class", function (_, i) { return i === 0 && this.parentNode.__data__.series ? "graph-part" : null; });
 
     // Springs: each dot is pulled towards its resting place on the ring, and the lines act as springs
     // to the centre, so dragging the centre tugs the ring along. The pull home is applied at full strength

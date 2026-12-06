@@ -44,6 +44,7 @@
   --lede-em: #a0603e;   /* italics in section intros: soft clay */
   /* Post graph dots, one per project (projects sorted by title, cycling after 5) */
   --graph-0: #8f3a1d; --graph-1: #55632a; --graph-2: #35566f; --graph-3: #6e3f5c; --graph-4: #86600f;
+  --graph-series: #1f6e6a;  /* previous / next part in the post graph: unlike any project colour */
   --serif: "Newsreader", serif;
   --mono: "JetBrains Mono", ui-monospace, "SFMono-Regular", Menlo, monospace;
   --measure: 40rem;     /* column width, about 68 characters */
@@ -54,6 +55,7 @@
   --accent: #e39a78; --rule: #34383a; --code-bg: #262a2b;
   --lede-em: #d4b483;
   --graph-0: #e39a78; --graph-1: #b5bf7a; --graph-2: #8fb0cc; --graph-3: #c99ab8; --graph-4: #d9b25e;
+  --graph-series: #6cc5bd;
   color-scheme: dark;
 }
 
@@ -426,8 +428,11 @@ th { font-weight: 600; border-bottom-color: var(--muted); }
   display: flex; align-items: center; justify-content: center; color: var(--muted); font-size: 0.85rem;
 }
 .graph-svg { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
-.graph-link { stroke: var(--muted); stroke-opacity: 0.45; stroke-width: 1.2; transition: opacity 0.15s, stroke-opacity 0.15s; }
-.graph-link--side { stroke-opacity: 0.3; }  /* links between linked posts: a step quieter than the spokes */
+.graph-link {
+  stroke: var(--muted); stroke-opacity: 0.65; stroke-width: 1.8; transition: opacity 0.15s, stroke-opacity 0.15s;
+  stroke-dasharray: 0 3.5; stroke-linecap: round;  /* dotted; the previous / next part's line is solid (below) */
+}
+.graph-link--side { stroke-opacity: 0.45; }  /* links between linked posts: a step quieter than the spokes */
 .graph-node { cursor: grab; touch-action: none; transition: opacity 0.15s; }
 .graph-svg.is-dragging, .graph-svg.is-dragging .graph-node { cursor: grabbing; }
 .graph-hit { fill: none; pointer-events: all; }
@@ -438,6 +443,10 @@ th { font-weight: 600; border-bottom-color: var(--muted); }
 .graph-g3 circle { fill: var(--graph-3); }
 .graph-g4 circle { fill: var(--graph-4); }
 .graph-node.is-current circle { stroke: var(--fg); stroke-width: 1.5; }
+/* Previous / next part in the series: own colour for the dot, its line to the centre (solid) and its "Part n" line */
+.graph-link--series { stroke: var(--graph-series); stroke-opacity: 0.8; stroke-width: 1.2; stroke-dasharray: none; }
+.graph-node.is-series circle { fill: var(--graph-series); }
+.graph-node .graph-part { fill: var(--graph-series); font-style: italic; font-size: 11px; letter-spacing: 0.02em; }
 .graph-node text {
   font-family: var(--serif); font-size: 12px; text-anchor: middle; fill: var(--fg);
   paint-order: stroke; stroke: var(--bg); stroke-width: 4px; stroke-linejoin: round;
@@ -460,7 +469,8 @@ a.graph-node:hover text { text-decoration: underline; }
 .post-nav a:hover { color: var(--accent); }
 .post-nav .older { text-align: right; margin-left: auto; }
 .post-nav-title { font-size: 0.9rem; line-height: 1.35; margin-top: 0.15rem; text-wrap: balance; }
-.post-nav--parts .post-nav-title { font-style: italic; }
+.post-nav--parts .post-nav-title { font-style: italic; color: var(--accent); }
+.post-nav--parts a:hover .post-nav-title { text-decoration: underline; text-underline-offset: 0.15em; }
 .post-nav--parts .post-nav-title em { font-style: normal; }
 
 ::selection { background: color-mix(in srgb, var(--accent) 22%, transparent); }
