@@ -240,9 +240,13 @@ $$
 ### Step 6: Softmax
 The raw scores can be any size, so we turn them into non-negative weights that sum to 1:
 $$
-\softmax
+s^{(h)}_{t} = \frac{q^{(h)}_{p} \cdot k^{(g)}_{t}}{\sqrt{64}}, \qquad g = \left\lfloor \frac{h}{7} \right\rfloor,\quad t = 0, \dots, p
 $$
 Subtracting the max $m$ cancels out between the numerator and the denominator, so the result is unchanged. In practice it stops `expf` from overflowing on large scores.
+
+-   $s^{(h)}_t$ is the score of head $h$ against position $t$.
+-   $q^{(h)}_p$ is head $h$'s query for the current token at position $p$.
+-   $k^{(g)}_t$ is the cached key at position $t$ from the KV head that h's group shares.
 
 ### Step 7: Weighted sum of values
 This is the step where information actually moves between tokens. Each head's output is the average of the cached values, weighted by how much attention it paid to each position:
