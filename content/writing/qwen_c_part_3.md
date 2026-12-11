@@ -21,15 +21,24 @@ Some changes need to be made:
 2.  Use `llama.cpp` as a hook
 
 
+LinkedIN caption: 
+
+How do inference engines like llama.cpp manage their memory?
+
+LLM inference engines move around large amounts of data through dozens of transformer layers to generate a token. They create thousands of intermediate tensors requiring arbitrary lifetimes. Using the C standard library's `malloc()` and `free()` everywhere quickly becomes untenable with allocation overhead in tight loops, poor memory alignment and risks of memory fragmentation. Not to mention the risks of severe memory leaks if my memory management discipline falls short.
+
+In my inference engine for Qwen2.5-0.5B, I've implmented an arena allocator backed by the POSIX mmap() syscall. A single large contiguous pool of memory gets allocated at program startup, and malloc's complexity gets traded in for a single bump of an offset. Each request from my allocator returns a 64 byte aligned address, matching x86-64 / ARM64 cache lines. 
+
+Here's my deep dive into into arena allocators, mmap(), and how my allocator compares to a production allocator like llama.cpp
 
 
-
+// add a MANIM gif animation of an arena allocation
 
 
 ----- 
-LLM inference - at least the way I've envisoned it for `qwen.c` - requires large amounts of memory with an arbitrary lifetime. The standard practice in C is some sort of Dynamic memory allocation. An earlier, less educated version of me would have tried to `malloc` a bunch of nodes for the computational graph of the model, and would have had to traverse the graph, recursively freeing every node. Any inevitable bug on my part would lead to a memory leak that would compound from one token to the next. Not to mention, the risks of dangling pointers, use-after-frees, killing cache locality, memory fragmentation and bottlenecking. [A tale as old as time](https://agastyapatri.com/writing/microgpt-c). 
+LLM inference - at least the way I've envisoned it for `qwen.c` - requires large amounts of memory with an arbitrary lifetime. The standard practice in C is some sort of Dynamic memory allocation. An earlier, less educated version of me would have tried to `malloc` a bunch of nodes for the computational graph of the model, and would have had to traverse the graph, recursively freeing every node. Any inevitable bug on my part would lead to a memory leak that would compound from one token to the next. Not to mention, the risks of dangling pointers, use-after-frees, killing cache locality, memory fragmentation and bottlenecking. [A tale as old as time](https://agastyapatri.com/writing/microgpt-c/#looking-ahead). 
 
-This post discusses arena allocators as a memory management strategy, what they bring to the table, and how one was implemented for [`qwen.c`](https://github.com/agastyapatri/qwen.c).
+This post discusses how [`qwen.c`](https://github.com/agastyapatri/qwen.c) handles its memory, and how it compares to `llama.cpp`.
 
 ##  1. Arena Allocators
 Arena allocators are a [strategy of managing memory](https://en.wikipedia.org/wiki/Region-based_memory_management) where a large contiguous chunk of memory is allocated up-front. Objects that require DMA derive their memory from the arena, and the entire pool of memory is deallocated at once when the memory is no longer required; in this case at the end of the program itself.
@@ -47,16 +56,21 @@ The memory is available as a single contiguous chunk, paired with an offset whic
 
 -   **Instant Cleanup**: The whole arena can be discarded at once instead of calling `free()` hundreds or thousands of times. That brings the deallocation complexity down to $O(1)$ from the [$O(V + E)$ of graph traversal](https://en.wikipedia.org/wiki/Topological_sorting).
 
--   **Simpler lifetimes and fewer cleanup bugs**: Grouping objects like intermediate tensors in an arena cuts down on tracking individual free() calls and reduces the chance of leaks or double-frees for that memory.
+-   **Simpler lifetimes and fewer bugs**: Grouping objects like intermediate tensors in an arena cuts down on tracking individual free() calls and reduces the chance of leaks or double-frees for that memory.
 
 -   **Less fragmentation and syscall overhead**: Batching allocations through larger blocks reduces frequent system calls and avoids scattering small allocations across the heap.
 
 
 
-### 1.2 Why [`mmap()`](https://man7.org/linux/man-pages/man2/mmap.2.html) is better than [`malloc()`](https://man7.org/linux/man-pages/man3/malloc.3.html) 
+
+
+##  2.  `mmap()` and Virtual Memory
+
+
+### Why is [`mmap()`](https://man7.org/linux/man-pages/man2/mmap.2.html) better than [`malloc()`](https://man7.org/linux/man-pages/man3/malloc.3.html) here? 
 `mmap()` is a POSIX system call that maps memory directly into the [virtual memory](https://en.wikipedia.org/wiki/Virtual_memory) of a process.{{<sidenote>}}A discussion on `mmap()` and virtual memory is a detour{{</sidenote>}}
 
-- **Page alignment is guaranteed**, so the base already satisfies the largest alignment the
+- **Page alignment is guaranteed**. By default, the OS beams memory in 4KiB pages, so the base already satisfies the largest alignment the
   arena will ever hand out. After that, aligning the *offset* is enough.
 - **Lazy commit.** 2 GiB of *virtual* address space is reserved, but physical pages are only
   supplied on first touch (page fault → zero-filled page). An unused tail costs nothing.
@@ -64,7 +78,10 @@ The memory is available as a single contiguous chunk, paired with an offset whic
 - **Returned to the OS immediately** on `munmap`, unlike `free`, which may keep memory in the
   process heap.
 
-## My strategy: `QWEN_ARENA`
+
+
+##  3. `QWEN_ARENA`
+{{< figure src="/diagrams/arena.webp" alt="Arena allocator: init, two f32 allocations, reset_to, destroy" >}}
 
 `qwen` never calls `malloc()` or `free()` for model data. Everything long-lived goes into a single **arena** (bump allocator), `QWEN_ARENA` in `src/qwen_utils.h`:
 
@@ -112,77 +129,6 @@ tokens.
 
 ---
 
-## 2. Memory sources: where every byte comes from
-
-| Source                   | Created by                         | Freed by                   | Contents                                                                            | Size (measured)                |
-| ------------------------ | ---------------------------------- | -------------------------- | ----------------------------------------------------------------------------------- | ------------------------------ |
-| Anonymous `mmap` (arena) | `qwen_arena_init()`                | `qwen_arena_destroy()`     | Tensor descriptors, layer table, all f32 weights                                    | 2 GiB reserved, ~1.84 GiB used |
-| File-backed `mmap`       | `qwen_safetensors_open()`          | `qwen_safetensors_close()` | The raw `model.safetensors` (header + bf16 data)                                    | 942 MiB (988,097,824 B)        |
-| Stack VLA                | `qwen_safetensors_read_metadata()` | function return            | `jsmntok_t tokens[num_tokens]`                                                      | 3,364 tokens × 16 B = 53,824 B |
-| Stack fixed buffers      | `qwen_model_load()` etc.           | scope exit                 | `char input_layernorm_weight[64]`, `jsmn_parser`, locals                            | bytes                          |
-| Static storage           | compile time                       | never                      | `constexpr` config (`HIDDEN_SIZE`, `VOCAB_SIZE`, …), CLI option table               | bytes                          |
-| `argv`                   | the OS                             | process exit               | CLI string values. `QWEN_CLI_CONFIG.input` *borrows* `argv[i]` and does not copy it | ≤ 256 chars (checked)          |
-
-There is **no heap allocation** in the C engine. `jsmn` is used precisely because it allocates
-nothing (`docs/safetensors.md` compares it with cJSON, which "relies heavily on `malloc`").
-
----
-
-## 3. The arena allocator (`QWEN_ARENA`)
-
-### 3.1 The struct
-
-```c
-typedef struct {
-    u8*    base;      // start of the pool; u8 so arithmetic is in bytes
-    size_t capacity;  // pool size, rounded up to a page multiple
-    size_t offset;    // bytes in use (the bump pointer)
-    size_t peak;      // high-water mark of offset, used to size the arena
-} QWEN_ARENA;
-```
-(`src/qwen_utils.h:213-218`)
-
-The arena is a plain value type. `main.c` puts it on the stack (`QWEN_ARENA ARENA;`) and
-`reference/qwen_py.c` uses a file-scope static. There are no per-allocation headers, free lists
-or size classes. An allocation is just `base + offset`.
-
-### 3.2 API surface
-
-| Function                                   | Returns       | Can fail at runtime?                    | Behaviour                                                        |
-| ------------------------------------------ | ------------- | --------------------------------------- | ---------------------------------------------------------------- |
-| `qwen_arena_init(arena, capacity)`         | `QWEN_STATUS` | Yes: `sysconf`/`mmap` failure, overflow | Reserves the pool                                                |
-| `qwen_arena_alloc_f32(arena, &out, n)`     | `QWEN_STATUS` | Yes: arena full, overflow               | Typed bump for `n` floats                                        |
-| `qwen_arena_alloc_u8(arena, &out, n)`      | `QWEN_STATUS` | Yes: arena full, overflow               | Typed bump for `n` bytes. Also used for struct arrays via a cast |
-| `arena_alloc_bytes(...)` (static, private) | `QWEN_STATUS` | Yes                                     | The real allocator that both typed wrappers call                 |
-| `qwen_arena_mark(arena)`                   | `size_t`      | No                                      | Returns the current `offset`                                     |
-| `qwen_arena_reset_to(arena, mark)`         | `void`        | No. Misuse calls `exit()`               | Rolls `offset` back to `mark`                                    |
-| `qwen_arena_destroy(arena)`                | `QWEN_STATUS` | Yes, in principle: `munmap`             | Unmaps the pool and zeroes the struct                            |
-
-Every fallible function is marked `[[nodiscard]]`, so the compiler flags a status that is ignored.
-
-### 3.4 Allocation (`arena_alloc_bytes`, `src/qwen_utils.h:541-568`)
-
-```c
-size_t aligned_offset = (arena->offset + (MEMORY_ALIGNMENT - 1)) & ~(MEMORY_ALIGNMENT - 1);
-size_t available = (aligned_offset < arena->capacity) ? arena->capacity - aligned_offset : 0;
-if (size > available) → QWEN_ARENA_FULL_ERROR
-arena->offset = aligned_offset;
-*out = arena->base + arena->offset;
-arena->offset += size;
-arena->peak = max(arena->peak, arena->offset);
-```
-
-Properties:
-- **O(1)**: one add, one mask, one compare. No search.
-- **At most `MEMORY_ALIGNMENT - 1` bytes of padding** are wasted per allocation.
-- **Overflow-safe**: the comparison is written as `size > capacity - aligned_offset` rather
-  than `aligned_offset + size > capacity`, so it cannot wrap. There is also an early
-  `size > capacity` check.
-- **`*out` is set to `nullptr` on every failure path**, so callers never see a stale pointer.
-- **The offset is only committed after the capacity check passes**, so a failed allocation
-  leaves the arena unchanged.
-- The typed wrappers (`qwen_arena_alloc_f32`, `qwen_arena_alloc_u8`) first check
-  `num > SIZE_MAX / sizeof(T)` so that `num * sizeof(T)` cannot overflow, then delegate.
 
 ### 3.5 Alignment policy
 
@@ -212,35 +158,6 @@ draft signature was `qwen_arena_alloc(arena, size, align)`, but the implementati
 it to "always the strongest alignment", which costs ≤ 63 bytes per allocation. Across the ~292
 allocations made at load time that is under 18 KiB in the worst case, a negligible amount.
 
-### 3.6 Marks and rollback (`qwen_arena_mark`, `qwen_arena_reset_to`)
-
-A mark is simply a saved `offset`. `reset_to(mark)` moves the bump pointer back, which logically
-frees everything allocated since the mark in O(1). This is the arena's only form of
-deallocation, and the code uses it for **transactional rollback on error**:
-
-```c
-const size_t entry_mark = qwen_arena_mark(arena);
-#define FAIL_RESET(code, ...) do { \
-        qwen_arena_reset_to(arena, entry_mark); \
-        QWEN_FAIL((code), __VA_ARGS__); } while (0)
-...
-#undef FAIL_RESET
-```
-
-Both `qwen_safetensors_read_metadata()` (`src/qwen_utils.h:758-761`) and `qwen_model_load()`
-(`src/qwen.c:53-56`) use this pattern. If either fails partway through, the arena returns to the
-state it was in on entry, so the function is **all-or-nothing** in terms of arena usage. The
-macro is `#undef`'d at the end of each function so that it stays local.
-
-Points to note:
-- `reset_to` does **not** zero the reclaimed bytes. Memory that is handed out again after a
-  rollback holds stale data, not zeros. Only memory that has never been touched since `mmap` is
-  guaranteed zero.
-- `reset_to` does **not** lower `peak`. That is intentional, because `peak` records the
-  high-water mark across the arena's life.
-- Following the "programmer error vs runtime error" split in `docs/API_design.md`, a bad mark
-  (`mark > offset`) or a `NULL` arena is treated as a bug. `reset_to` prints to `stderr` and calls
-  `exit(EXIT_FAILURE)` instead of returning a code. `qwen_arena_mark` uses `assert(arena)`.
 
 ### 3.7 Destruction (`qwen_arena_destroy`, `src/qwen_utils.h:508-521`)
 
@@ -269,27 +186,9 @@ Within each layer, the tensors are laid out in the order `attn_norm, wq, bq, wk,
 ffn_norm, w_gate, w_up, w_down`. That is the order in which the forward pass will read them, not
 the file's alphabetical order. Weights a layer uses together are therefore contiguous in memory.
 
----
+--------------
 
-## 15. Summary
-
-- **One allocator, two mappings, zero `malloc`.** An `mmap`-backed bump arena holds everything the
-  engine owns. A read-only `mmap` of the safetensors file provides the source bytes.
-- **Allocation is O(1), cache-line aligned (64 B Linux / 128 B Apple), overflow-checked, and only
-  committed on success.**
-- **Deallocation is bulk.** There are marks for transactional rollback (`FAIL_RESET`) and one
-  `munmap` at teardown. Nothing is freed individually.
-- **Describe → Bind → Materialize** splits loading into zero-copy metadata (borrowing the file),
-  pointer binding (non-owning `QWEN`/`QWEN_LAYER` views), and a single streaming bf16→f32 pass into
-  the arena.
-- **The layout is deliberate:** tensors are contiguous and in forward-pass order, about 1.84 GiB in
-  a 2 GiB reservation, with tied embeddings so that `lm_head` takes no space.
-- **Correctness is verified** bit for bit against PyTorch through a zero-copy ctypes view of the
-  arena.
-- The main gaps are validation in the binding step, the file-sized stack VLA, and planning
-  separate arenas for the KV cache and scratch buffers as Phase 2 begins.
-
-## Comparison with llama.cpp
+## 4. Comparison with llama.cpp
 
 **Similarities**
 
