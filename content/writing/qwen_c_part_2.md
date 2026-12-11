@@ -39,10 +39,10 @@ x'_{i+32} &= x_{i+32} \cos\phi_i + x_i \sin\phi_i
 \text{kv\_head}(h) = \left\lfloor \frac{h}{7} \right\rfloor, \qquad h = 0, \dots, 13
 '''],
   ['\softmax', '''
-a_t = \frac{e^{\,s_t - m}}{\displaystyle\sum_{\tau=0}^{p} e^{\,s_\tau - m}}, \qquad m = \max_{\tau} s_\tau
+a^{(h)}_t = \frac{e^{\,s^{(h)}_t - m}}{\displaystyle\sum_{\tau=0}^{p} e^{\,s^{(h)}_\tau - m}}, \qquad m = \max_{\tau} s^{(h)}_\tau
 '''],
   ['\attnout', '''
-o^{(h)} = \sum_{t=0}^{p} a_t \, v_t^{(g)} \;\in \mathbb{R}^{64}
+o^{(h)} = \sum_{t=0}^{p} a^{(h)}_t \, v^{(g)}_t \;\in \mathbb{R}^{64}
 '''],
   ['\outproj', '''
 x \leftarrow x + W_o\, o
@@ -209,8 +209,12 @@ $$
 $$
 and scores itself against every cached position up to and including its own:
 $$
-s_t = \frac{q^{(h)} \cdot k_t^{(g)}}{\sqrt{64}}, \qquad t = 0, \dots, p
+s^{(h)}_{t} = \frac{q^{(h)}_{p} \cdot k^{(g)}_{t}}{\sqrt{64}}, \qquad g = \left\lfloor \frac{h}{7} \right\rfloor,\quad t = 0, \dots, p
 $$
+-   $s^{(h)}_t$ is the score of head $h$ against position $t$.
+-   $q^{(h)}_p$ is head $h$'s query for the current token at position $p$.
+-   $k^{(g)}_t$ is the cached key at position $t$ from the KV head that $h$'s group shares.
+
 Stopping at $p$ *is* the causal mask here: while decoding, future tokens simply haven't been generated yet. (During prefill, when the whole prompt is processed at once, they have to be masked out explicitly.) The $1/\sqrt{d_h}$ keeps the scores from growing with the head dimension.
 
 For all 14 heads at once, with the scores stored row by row in a buffer $S$ of $n_h \times T_{\max}$ floats:
@@ -240,13 +244,9 @@ $$
 ### Step 6: Softmax
 The raw scores can be any size, so we turn them into non-negative weights that sum to 1:
 $$
-s^{(h)}_{t} = \frac{q^{(h)}_{p} \cdot k^{(g)}_{t}}{\sqrt{64}}, \qquad g = \left\lfloor \frac{h}{7} \right\rfloor,\quad t = 0, \dots, p
+\softmax
 $$
 Subtracting the max $m$ cancels out between the numerator and the denominator, so the result is unchanged. In practice it stops `expf` from overflowing on large scores.
-
--   $s^{(h)}_t$ is the score of head $h$ against position $t$.
--   $q^{(h)}_p$ is head $h$'s query for the current token at position $p$.
--   $k^{(g)}_t$ is the cached key at position $t$ from the KV head that h's group shares.
 
 ### Step 7: Weighted sum of values
 This is the step where information actually moves between tokens. Each head's output is the average of the cached values, weighted by how much attention it paid to each position:

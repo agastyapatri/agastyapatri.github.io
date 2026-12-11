@@ -1,8 +1,8 @@
 +++
 date        = '2026-11-29T10:30:00+05:30'
 draft       = true
-title       = "Avoiding memory management footguns in LLM inference"
-description = "_A summary of how the [`qwen.c`](https://github.com/agastyapatri/qwen.c) inference engine acquires, lays out, uses and releases memory_"
+title       = "Memory management for an LLM Inference Engine"
+description = "_A summary of how [`qwen.c`](https://github.com/agastyapatri/qwen.c) acquires, lays out, uses and releases memory_"
 tags        = ["systems", "llm-inference", "c", "memory"]
 project     = 'qwen-c'
 part        = 3
@@ -13,6 +13,19 @@ part        = 3
     -   mention `mmap()` and `munmap()`
 3.  Highlight the similarities and differences between `QWEN_ARENA` and the `llama.cpp` allocation strategy
 4.  Example: allocating a 2 GiB f32 buffer.
+
+
+
+Some changes need to be made: 
+1.  Do not dive into the code as deeply as you want to 
+2.  Use `llama.cpp` as a hook
+
+
+
+
+
+
+
 ----- 
 LLM inference - at least the way I've envisoned it for `qwen.c` - requires large amounts of memory with an arbitrary lifetime. The standard practice in C is some sort of Dynamic memory allocation. An earlier, less educated version of me would have tried to `malloc` a bunch of nodes for the computational graph of the model, and would have had to traverse the graph, recursively freeing every node. Any inevitable bug on my part would lead to a memory leak that would compound from one token to the next. Not to mention, the risks of dangling pointers, use-after-frees, killing cache locality, memory fragmentation and bottlenecking. [A tale as old as time](https://agastyapatri.com/writing/microgpt-c). 
 

@@ -1,0 +1,300 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Substack draft: Understanding Qwen2.5-0.5B</title>
+<style>
+  body { font-family: Georgia, serif; max-width: 720px; margin: 40px auto; padding: 0 20px; line-height: 1.6; color: #1a1a1a; }
+  .howto { font-family: system-ui, sans-serif; font-size: 14px; background: #fff8e1; border: 1px solid #e0c46c; border-radius: 6px; padding: 14px 20px; margin-bottom: 40px; }
+  .howto code { background: #f3e7bd; }
+  article { border-top: 3px dashed #bbb; padding-top: 24px; }
+  pre { background: #f5f5f5; padding: 12px; overflow-x: auto; font-size: 13px; }
+  pre.latex { background: #eef4ff; border-left: 4px solid #4a78d0; }
+  p.img { background: #eefbee; border-left: 4px solid #3c9a46; padding: 8px 12px; font-family: system-ui, sans-serif; font-size: 14px; }
+</style>
+</head>
+<body>
+
+<div class="howto">
+  <strong>How to move this into Substack</strong> (this yellow box is not part of the post; don't copy it)
+  <ol>
+    <li>In Substack, create a new post. Title: <code>Understanding Qwen2.5-0.5B</code>. Subtitle: <code>Notes on the model architecture, forward pass and mathematics</code>.</li>
+    <li>In this page, select everything <em>below the dashed line</em> (click just above "This is part 2", then shift-click after the last line), copy, and paste into the Substack body.</li>
+    <li><strong>Equations (17 blue code blocks, each starting with <code>% LaTeX</code>):</strong> for each one, copy the block's contents, use Substack's <em>More (…)</em> → <em>LaTeX</em> to insert a LaTeX block, paste, then delete the code block. The <code>%</code> line is a LaTeX comment, so it does no harm if you paste it too.</li>
+    <li><strong>Images (3 green <code>[IMAGE]</code> lines):</strong> replace each with the PNG named, from the <code>images/</code> folder next to this file, and paste the given caption.</li>
+    <li>The three grey code blocks (Algorithms 1–3) are meant to stay as code blocks.</li>
+  </ol>
+</div>
+
+<article>
+
+<p><em>This is part 2 of my series on <a href="https://github.com/agastyapatri/qwen.c"><code>qwen.c</code></a>, a tiny LLM inference engine written in C. Part 1: <a href="https://agastyapatri.com/writing/qwen_c_part_1/">On the design of a very tiny LLM inference engine</a>.</em></p>
+
+<h2>Introduction</h2>
+
+<p>For the <a href="https://github.com/agastyapatri/qwen.c"><code>qwen.c</code></a> inference engine, I'm targeting the 0.5B variant of the <a href="https://qwen.ai/blog?id=qwen2.5-llm">qwen-2.5</a> LLM.</p>
+
+<p><a href="https://huggingface.co/Qwen/Qwen2.5-0.5B"><code>Qwen2.5-0.5B</code></a> is a causal language model which features 24 decoder transformer blocks, each with <code>RoPE</code>, <code>SwiGLU</code>, pre-attention and pre-MLP <code>RMSNorm</code>, <code>GQA</code> and bias in the attention <code>QKV</code>. This post is an elucidation of the actual structure and data-flow of the model from the input of token ids to the output logits. I do not cover tokenization here; that discussion will be treated differently.</p>
+
+<p>To start with, here is a breakdown of the model's architectural parameters, some of which dictate the final parameter count:</p>
+
+<p class="img">[IMAGE] images/parameters_table.png. Alt text: "Qwen2.5-0.5B architecture parameters: vocabulary 151936, hidden dimension 896, 24 layers, 14 query heads, 2 key/value heads, head dimension 64, MLP size 4864, SwiGLU, RoPE base 10^6, RMSNorm epsilon 10^-6, context 32768, tied embeddings, 0.49B parameters"</p>
+
+<p>The model's forward pass can be broken into three stages that every input sequence of tokens has to be put through:</p>
+<ol>
+  <li>A <strong>Token Embedding</strong> lookup which converts an integer vector of tokens into a set of vectors in the embedding space of the model.</li>
+  <li>A set of <strong>Decoder Layers</strong>, which sequentially process and refine token representations.</li>
+  <li>A <strong>Language Modelling</strong> head which projects the final hidden state into raw prediction scores (logits) across the entire vocabulary, determining the next token in the sequence.</li>
+</ol>
+
+<p class="img">[IMAGE] images/forward_pass.png. Caption: "The forward pass: token IDs → embedding lookup → 24 decoder layers → final RMSNorm → LM head → logits"</p>
+
+<p>Let's dive into these stages step-by-step:</p>
+
+<h2>1. Token Embedding</h2>
+
+<p>An embedding is a vector representation of a token. <code>Qwen2.5-0.5B</code> ships with a table of vector embeddings <em>E</em> ∈ ℝ^(V×d), with each row corresponding to a token ID in the model's vocabulary. These vector representations are learned during pre-training.</p>
+
+<pre class="latex"><code>% LaTeX 1
+x = E[\,t\,], \qquad E \in \mathbb{R}^{151936 \times 896}</code></pre>
+
+<p>The token_id → vector_embedding operation is a simple row copy from <em>E</em>. A sequence of <em>T</em> tokens is transformed into a [<em>T</em>, 896] matrix. For instance, for a sequence of 5 tokens [0, 1, 2, 3, 4]:</p>
+
+<pre class="latex"><code>% LaTeX 2
+\underset{1 \times 5}{[0, 1, 2, 3, 4]} \rightarrow
+\underset{5 \times 896}{\begin{bmatrix}
+E_{0,0} &amp; E_{0,1} &amp; \cdots &amp; E_{0,895} \\
+E_{1,0} &amp; E_{1,1} &amp; \cdots &amp; E_{1,895} \\
+\vdots &amp; \vdots &amp; \ddots &amp; \vdots \\
+E_{4,0} &amp; E_{4,1} &amp; \cdots &amp; E_{4,895}
+\end{bmatrix}}</code></pre>
+
+<h2>2. Decoder Layers</h2>
+
+<p><code>Qwen2.5-0.5B</code> uses a stack of 24 causal decoder only transformer blocks. The 24 blocks are identical in structure, and they process tokens sequentially through two main sub-layers with residual connections. The hidden state throughout remains <em>d</em> = 896.</p>
+
+<p>It is helpful to think of the incoming <em>x</em> to be a shared workspace that runs through all of the 24 layers; a residual stream. Each layer reads from it <strong>pre-norm</strong>, computes, and adds back to it before passing it on to the next layer.</p>
+
+<p>The decoder transformer block itself can be broken down into its <strong>Attention</strong> and <strong>FFN / MLP</strong> sublayers. Each sublayer reads a normalized copy of the output of the residual stream and adds its own output.</p>
+<ul>
+  <li><strong>The Attention Sublayer</strong> uses Grouped-Query Attention (<a href="https://sebastianraschka.com/llm-architecture-gallery/gqa/"><code>GQA</code></a>) as opposed to the standard Multi-Head Attention (<a href="https://sebastianraschka.com/llm-architecture-gallery/mha/"><code>MHA</code></a>). Each attention sublayer uses 14 query heads and 2 key-value heads, meaning that each KV head is shared across a group of 7 query heads, cutting memory use by the KV cache by a factor of 7 during inference.</li>
+  <li><strong>The MLP sublayer</strong> processes each position within a sequence independently with the same weights. The residual stream, which now includes the output of the attention sublayer is normalized yet again, transformed by the <strong>Swish-Gated Linear Unit</strong> (<code>SwiGLU</code>) activation and finally added to the residual stream.</li>
+</ul>
+
+<p>Here's what happens within each decoder block:</p>
+
+<pre class="latex"><code>% LaTeX 3
+\begin{aligned}
+h &amp;= \mathrm{RMSNorm}(x,\; w_{\text{in}}) \\
+x &amp;\leftarrow x + \mathrm{Attention}(h) \\
+h &amp;= \mathrm{RMSNorm}(x,\; w_{\text{post}}) \\
+x &amp;\leftarrow x + \mathrm{MLP}(h)
+\end{aligned}</code></pre>
+
+<p><em>x</em> is the output from the previous decoder block; the <strong>residual stream</strong>.</p>
+
+<p>Schematically:</p>
+
+<p class="img">[IMAGE] images/decoder_layer.png. Caption: "One Qwen2.5 decoder layer: the attention sublayer and the SwiGLU MLP sublayer, each wrapped in a residual connection"</p>
+
+<p>Stacking each of these blocks lets the model alternate between gathering context from other tokens and transforming what it has gathered. Let's understand exactly what happens in each of the decoder layers, step by step. Consider the embedding of a single token: a vector <em>x</em> ∈ ℝ⁸⁹⁶ which corresponds to the token at position <em>p</em> in an input sequence.</p>
+
+<h3>Step 1: RMSNorm, pre-attention</h3>
+
+<p>Every layer adds something to the residual stream, so left alone its magnitude would drift from layer to layer, and the projections downstream would see inputs on wildly different scales. So before attention touches <em>x</em>, each block normalises a copy of it:</p>
+
+<pre class="latex"><code>% LaTeX 4
+\mathrm{RMSNorm}:
+y_i = \frac{x_i}{\sqrt{\dfrac{1}{d}\displaystyle\sum_{j=1}^{d} x_j^2 + \varepsilon}} \cdot w_i, \qquad d = 896,\;\; \varepsilon = 10^{-6}</code></pre>
+
+<pre class="latex"><code>% LaTeX 5
+h = \mathrm{RMSNorm}(x, w_{\text{in}}), \qquad h \in \mathbb{R}^{896}</code></pre>
+
+<p>RMSNorm rescales the vector to unit root-mean-square, and the learned weight <em>w</em>ᵢₙ then applies a per-channel gain. Note that <em>x</em> itself is left untouched; only <em>h</em> goes into attention.</p>
+
+<h3>Step 2: Q, K, V projections</h3>
+
+<p>Attention needs three different views of each token: a <em>query</em> for what it is looking for, a <em>key</em> for what it can be matched on, and a <em>value</em> for what it hands over if it is matched. These are just three linear projections of <em>h</em>. One Qwen quirk: unlike most modern LLMs, these projections carry a bias.</p>
+
+<pre class="latex"><code>% LaTeX 6
+\begin{aligned}
+q &amp;= W_q\, h + b_q &amp;&amp;\in \mathbb{R}^{896} \;(14 \times 64) \\
+k &amp;= W_k\, h + b_k &amp;&amp;\in \mathbb{R}^{128} \;(2 \times 64) \\
+v &amp;= W_v\, h + b_v &amp;&amp;\in \mathbb{R}^{128} \;(2 \times 64)
+\end{aligned}</code></pre>
+
+<p>This is where GQA first shows up. <em>k</em> and <em>v</em> are 7× smaller than <em>q</em>, because the 14 query heads share just 2 key/value heads between them.</p>
+
+<h3>Step 3: RoPE on q and k</h3>
+
+<p>Attention alone has no notion of ordering. In the absence of positional information, “dog bites man” and “man bites dog” look identical to the model. This problem is solved by rotating <em>q</em> and <em>k</em> (not <em>v</em>) by an angle which is dependent on the token’s position <em>p</em>.</p>
+
+<p>Each 64-dim head is split into 32 pairs of dimensions, (<em>i</em>, <em>i</em>+32), and each pair gets its own frequency:</p>
+
+<pre class="latex"><code>% LaTeX 7
+\omega_i = \theta^{-2i/64}, \qquad \phi_i = p \cdot \omega_i, \qquad i = 0, \dots, 31, \quad \theta = 10^6</code></pre>
+
+<p>Each pair is then treated as a point in a plane and rotated by <em>φ</em>ᵢ:</p>
+
+<pre class="latex"><code>% LaTeX 8
+\begin{pmatrix} x'_i \\ x'_{i+32} \end{pmatrix}
+=
+\begin{pmatrix} \cos\phi_i &amp; -\sin\phi_i \\ \sin\phi_i &amp; \cos\phi_i \end{pmatrix}
+\begin{pmatrix} x_i \\ x_{i+32} \end{pmatrix}</code></pre>
+
+<p>The dot product depends on the angle between two vectors as well as their magnitudes. So, if <em>q</em> is rotated by <em>p</em>·<em>ω</em>ᵢ and <em>k</em> by <em>t</em>·<em>ω</em>ᵢ, the positional information cancels out (because the vector has been purely rotated), and the score <em>q</em>ₚ · <em>k</em>ₜ is determined by the contents of the vectors and the distance between them <em>p</em> − <em>t</em>, but not by <em>p</em> or <em>t</em> individually.</p>
+
+<p>In <code>qwen.c</code> the rotation is applied in place to every head of a vector at once, with <em>n</em>ₕ = 14 for <em>q</em> and <em>n</em>ₕ = 2 for <em>k</em>:</p>
+
+<pre><code>Algorithm 1: RoPE(x, d, n_h, θ, p)
+Input:  x ∈ ℝ^d holding n_h heads, base θ, position p
+Output: x, rotated in place
+
+1: d_h ← d / n_h,   n ← d_h / 2
+2: for i = 0 to n_h − 1 do
+3:     for j = 0 to n − 1 do
+4:         φ ← p · θ^(−2j / d_h)
+5:         a ← x[i·d_h + j],   b ← x[i·d_h + j + n]
+6:         x[i·d_h + j]     ← a·cos φ − b·sin φ
+7:         x[i·d_h + j + n] ← a·sin φ + b·cos φ
+8:     end for
+9: end for</code></pre>
+
+<h3>Step 4: Writing k and v into the KV cache</h3>
+
+<p>Once a token's key and value are computed, they never change. So instead of recomputing them for the whole prefix every time we generate a token, we store the <em>v</em> and the post-RoPE <em>k</em> at row <em>p</em> of each layer's cache, and later tokens simply read them back. This makes each new token O(<em>p</em>) attention work, instead of re-running all <em>p</em> previous tokens through the stack.</p>
+
+<p>The cost is 24 × 2 × 128 floats per token, i.e. 24 KiB in fp32. Without GQA it would be 7× that.</p>
+
+<h3>Step 5: Attention scores</h3>
+
+<p>Now the current token gets to ask how relevant each earlier token is to it. Each of the 14 query heads reads from the KV head its group shares:</p>
+
+<pre class="latex"><code>% LaTeX 9
+\text{kv\_head}(h) = \left\lfloor \frac{h}{7} \right\rfloor, \qquad h = 0, \dots, 13</code></pre>
+
+<p>and scores itself against every cached position up to and including its own:</p>
+
+<pre class="latex"><code>% LaTeX 10
+s^{(h)}_{t} = \frac{q^{(h)}_{p} \cdot k^{(g)}_{t}}{\sqrt{64}}, \qquad g = \left\lfloor \frac{h}{7} \right\rfloor,\quad t = 0, \dots, p</code></pre>
+
+<ul>
+  <li><em>s</em>ₜ⁽ʰ⁾ is the score of head <em>h</em> against position <em>t</em>.</li>
+  <li><em>q</em>ₚ⁽ʰ⁾ is head <em>h</em>'s query for the current token at position <em>p</em>.</li>
+  <li><em>k</em>ₜ⁽ᵍ⁾ is the cached key at position <em>t</em> from the KV head that <em>h</em>'s group shares.</li>
+</ul>
+
+<p>Stopping at <em>p</em> <em>is</em> the causal mask here: while decoding, future tokens simply haven't been generated yet. (During prefill, when the whole prompt is processed at once, they have to be masked out explicitly.) The 1/√<em>d</em>ₕ keeps the scores from growing with the head dimension.</p>
+
+<p>For all 14 heads at once, with the scores stored row by row in a buffer <em>S</em> of <em>n</em>ₕ × <em>T</em>ₘₐₓ floats:</p>
+
+<pre><code>Algorithm 2: AttentionScores(q, K, n_h, n_kv, d_h, p)
+Input:  q ∈ ℝ^(n_h·d_h), key cache K with rows k_0, …, k_p ∈ ℝ^(n_kv·d_h), position p
+Output: scores S[h][t] for every head h and position t ≤ p
+
+ 1: r ← n_h / n_kv,   c ← 1 / √d_h
+ 2: for h = 0 to n_h − 1 do
+ 3:     g ← ⌊h / r⌋
+ 4:     for t = 0 to p do
+ 5:         s ← 0
+ 6:         for j = 0 to d_h − 1 do
+ 7:             s ← s + q[h·d_h + j] · k_t[g·d_h + j]
+ 8:         end for
+ 9:         S[h][t] ← c · s
+10:     end for
+11: end for</code></pre>
+
+<h3>Step 6: Softmax</h3>
+
+<p>The raw scores can be any size, so we turn them into non-negative weights that sum to 1:</p>
+
+<pre class="latex"><code>% LaTeX 11
+a^{(h)}_t = \frac{e^{\,s^{(h)}_t - m}}{\displaystyle\sum_{\tau=0}^{p} e^{\,s^{(h)}_\tau - m}}, \qquad m = \max_{\tau} s^{(h)}_\tau</code></pre>
+
+<p>Subtracting the max <em>m</em> cancels out between the numerator and the denominator, so the result is unchanged. In practice it stops <code>expf</code> from overflowing on large scores.</p>
+
+<h3>Step 7: Weighted sum of values</h3>
+
+<p>This is the step where information actually moves between tokens. Each head's output is the average of the cached values, weighted by how much attention it paid to each position:</p>
+
+<pre class="latex"><code>% LaTeX 12
+o^{(h)} = \sum_{t=0}^{p} a^{(h)}_t \, v^{(g)}_t \;\in \mathbb{R}^{64}</code></pre>
+
+<h3>Step 8: Concatenating heads and the output projection</h3>
+
+<p>Each head has attended independently, so the 14 outputs are laid end to end into <em>o</em> = [<em>o</em>⁽⁰⁾; …; <em>o</em>⁽¹³⁾] ∈ ℝ⁸⁹⁶ and mixed by <em>W</em>ₒ ∈ ℝ⁸⁹⁶ˣ⁸⁹⁶ (no bias this time), letting the model combine what the different heads found. In memory, the "concatenation" costs nothing: each head just writes into its own 64-float slice of <em>o</em>.</p>
+
+<p>Since <em>o</em> already holds the heads side by side, the only real work is a matrix-vector product:</p>
+
+<pre><code>Algorithm 3: OutputProjection(o, W_o, d)
+Input:  o ∈ ℝ^d with head h in o[h·d_h : (h+1)·d_h],  W_o ∈ ℝ^(d×d)
+Output: y = W_o · o ∈ ℝ^d
+
+1: for i = 0 to d − 1 do
+2:     s ← 0
+3:     for j = 0 to d − 1 do
+4:         s ← s + W_o[i][j] · o[j]
+5:     end for
+6:     y[i] ← s
+7: end for</code></pre>
+
+<p>Every output channel <em>y</em>ᵢ reads from all 896 entries of <em>o</em>, i.e. from every head: this is the mixing.</p>
+
+<h3>Step 9: Residual add</h3>
+
+<p>The result is <em>added</em> back into the stream, not swapped in:</p>
+
+<pre class="latex"><code>% LaTeX 13
+x \leftarrow x + W_o\, o</code></pre>
+
+<p>This way <em>x</em> keeps everything it already knew, and during training gradients get a direct path through all 24 layers.</p>
+
+<h3>Step 10: RMSNorm again, pre-MLP</h3>
+
+<p>For the same reason as in Step 1, the MLP should see an input on a consistent scale, however much attention just added. So <em>x</em> is normalised again, this time with its own weight:</p>
+
+<pre class="latex"><code>% LaTeX 14
+h = \mathrm{RMSNorm}(x, w_{\text{post}})</code></pre>
+
+<h3>Step 11: SwiGLU MLP</h3>
+
+<p>Attention mixed information <em>across</em> tokens. The MLP now works on each token on its own, and it is where most of the model's knowledge lives: its three matrices hold about 13M of the roughly 15M parameters in each layer.</p>
+
+<p>It expands <em>h</em> to <em>d</em>_ff = 4864 dimensions twice, once into a gate <em>g</em> and once into <em>u</em>. The gate decides how much of each channel of <em>u</em> gets through:</p>
+
+<pre class="latex"><code>% LaTeX 15
+\begin{aligned}
+g &amp;= W_{\text{gate}}\, h, \qquad u = W_{\text{up}}\, h \\
+a &amp;= \mathrm{SiLU}(g) \odot u, \qquad \mathrm{SiLU}(z) = \frac{z}{1 + e^{-z}}
+\end{aligned}</code></pre>
+
+<h3>Step 12: Residual add</h3>
+
+<p>Finally, <em>a</em> is projected back down to 896 dimensions and added to the stream, just as in Step 9:</p>
+
+<pre class="latex"><code>% LaTeX 16
+x \leftarrow x + W_{\text{down}}\, a</code></pre>
+
+<p>This <em>x</em> becomes the input to the next layer. After layer 24, it goes to the LM head.</p>
+
+<hr>
+
+<h2>3. Language Modelling Head</h2>
+
+<p>The final hidden state is normalised one last time and projected onto the vocabulary. Since the embeddings are tied, the output matrix is <em>E</em> itself, saving 151936 × 896 ≈ 136M parameters (over a quarter of the model):</p>
+
+<pre class="latex"><code>% LaTeX 17
+\begin{gathered}
+\hat{x} = \mathrm{RMSNorm}(x,\; w_{\text{final}}) \\[4pt]
+\text{logits} = E\, \hat{x} \;\in \mathbb{R}^{151936}
+\end{gathered}</code></pre>
+
+<p>The output of this operation is a 151936-dim vector, and each logit in this vector is a dot product between <em>x̂</em> and a token's embedding: <strong>the larger the dot product, the more likely</strong>. It is important to note that the logits themselves are <strong>deterministic</strong>: identical inputs on a fixed implementation / hardware with identical context will give the same output.</p>
+
+<p>A softmax over the logits turns these raw, unnormalized scores into next-token probabilities, and sampling strategies with temperature and other parameters yield the next token, completing the autoregressive loop.</p>
+
+<p><em>Originally published at <a href="https://agastyapatri.com/writing/qwen_c_part_2/">agastyapatri.com</a>.</em></p>
+
+</article>
+</body>
+</html>
