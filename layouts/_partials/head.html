@@ -1,7 +1,8 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="light dark">
-<script>try{if(localStorage.getItem("theme")==="dark")document.documentElement.dataset.theme="dark"}catch(e){}</script>
+{{- /* Dark is the default (data-theme="dark" on <html> in baseof.html); a reader who picked light keeps it. */}}
+<script>try{if(localStorage.getItem("theme")==="light")delete document.documentElement.dataset.theme}catch(e){}</script>
 {{- /* Titles and descriptions may contain Markdown (`_very_`); strip it for the tab title, meta tags and social cards. */}}
 {{- $title := cond .IsHome site.Title (partial "plain.html" .Title) }}
 {{- $desc := "" }}
