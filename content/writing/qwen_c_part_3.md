@@ -1,6 +1,6 @@
 +++
-date        = '2026-11-29T10:30:00+05:30'
-draft       = true
+date        = '2026-12-12T10:30:00+05:30'
+draft       = false
 title       = "Memory management for an LLM Inference Engine"
 description = "_A summary of how [`qwen.c`](https://github.com/agastyapatri/qwen.c) acquires, lays out, uses and releases memory_"
 tags        = ["systems", "llm-inference", "c", "memory"]
