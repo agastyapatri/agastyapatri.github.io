@@ -87,9 +87,16 @@
     {{ with .Description }}<p class="dek">{{ . | markdownify }}</p>{{ end }}
   </header>
   {{- if and (eq .Section "writing") (in .TableOfContents "<li>") }}
+  {{- /* Hugo's table of contents keeps a heading's $...$ as raw text (the passthrough render hook only runs in
+         the body), so render it here with the same KaTeX options. The text is HTML-escaped, hence htmlUnescape. */}}
+  {{- $toc := .TableOfContents }}
+  {{- $mathOpts := dict "output" "htmlAndMathml" "macros" (partial "math-macros.html" .) }}
+  {{- range findRESubmatch `\$([^$]+)\$` $toc }}
+    {{- $toc = replace $toc (index . 0) (transform.ToMath (htmlUnescape (index . 1)) $mathOpts) 1 }}
+  {{- end }}
   <nav class="toc" aria-labelledby="toc-label">
     <p class="toc-label" id="toc-label">Contents</p>
-    {{ .TableOfContents }}
+    {{ $toc | safeHTML }}
   </nav>
   {{- end }}
   <div class="prose">

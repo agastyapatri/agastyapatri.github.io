@@ -1,0 +1,9 @@
+{{- /* KaTeX macros for a page: site-wide ones from params.math.macros in hugo.toml, then per-post ones from `macros`
+       in front matter (a post's definition wins on a name clash). Both are lists of [name, definition] pairs, not maps,
+       because Hugo lowercases param keys and macro names are case-sensitive. Used by render-passthrough.html and,
+       for math in headings, by the table of contents in single.html. */ -}}
+{{- $macros := dict }}
+{{- range (site.Params.math.macros | default slice) | append (.Params.macros | default slice) }}
+  {{- $macros = merge $macros (dict (index . 0) (index . 1)) }}
+{{- end }}
+{{- return $macros }}
