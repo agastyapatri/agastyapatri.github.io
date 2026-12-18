@@ -1,0 +1,53 @@
+{{- /* Renders ```tikz fenced blocks. The SVG is made before Hugo runs, by scripts/tikz.mjs (npm run build / npm run dev),
+       stored in data/tikz.json, and inlined here so its labels can use the Computer Modern fonts from /tikz/fonts.css (loaded in head.html
+       on pages that set the hasTikz flag below).
+
+       ```tikz {caption="Shown under the diagram; Markdown and $math$ allowed" alt="Read by screen readers" libraries="arrows.meta,calc" packages="pgfplots"}
+       \begin{tikzpicture} ... \end{tikzpicture}
+       ```
+       Goldmark can't parse { or } inside an attribute, so a caption or alt text with braces (\mathrm{x}) goes in a
+       TeX comment line in the block instead; it wins over the attribute:
+       % caption: Offset at $\mathrm{base} + 2n$
+       % alt: Arena with two blocks allocated
+       Without \begin{document} the source is wrapped in one.
+
+       The data key is a hash of libraries, packages and the trimmed source, computed the same way in
+       scripts/tikz.mjs: change one, change both. */ -}}
+{{- $norm := dict }}
+{{- range slice "libraries" "packages" }}
+  {{- $items := slice }}
+  {{- range split (string (index $.Attributes . | default "")) "," }}
+    {{- with strings.TrimSpace . }}{{ $items = $items | append . }}{{ end }}
+  {{- end }}
+  {{- $norm = merge $norm (dict . (delimit $items ",")) }}
+{{- end }}
+{{- $src := strings.TrimSpace .Inner }}
+{{- $hash := substr (crypto.SHA256 (printf "%s\x00%s\x00%s" $norm.libraries $norm.packages $src)) 0 16 }}
+{{- $caption := .Attributes.caption | default "" | string }}
+{{- with findRESubmatch `(?m)^[ \t]*%[ \t]*caption:[ \t]*(.+?)[ \t]*$` $src 1 }}{{ $caption = index . 0 1 }}{{ end }}
+{{- $alt := .Attributes.alt | default "" | string }}
+{{- with findRESubmatch `(?m)^[ \t]*%[ \t]*alt:[ \t]*(.+?)[ \t]*$` $src 1 }}{{ $alt = index . 0 1 }}{{ end }}
+{{- /* Screen readers: the alt text if given, else the caption (read via aria-labelledby, so KaTeX's MathML is used). */}}
+{{- $capID := printf "tikz-cap-%d" .Ordinal }}
+{{- $a11y := printf "role=\"img\" aria-label=\"Diagram\"" }}
+{{- if $alt }}{{ $a11y = printf "role=\"img\" aria-label=\"%s\"" (htmlEscape $alt) }}
+{{- else if $caption }}{{ $a11y = printf "role=\"img\" aria-labelledby=\"%s\"" $capID }}{{ end }}
+{{- /* SVGs come from data/tikz.json, not one asset file each: hugo server re-renders this page when the data file
+       changes, so a diagram saved before its SVG was ready still appears. A missing asset is never re-checked. */}}
+{{- with index (hugo.Data.tikz | default dict) $hash }}
+<figure class="tikz">
+  {{- replace . "<svg " (printf "<svg %s " $a11y) 1 | safeHTML }}
+  {{- with $caption }}
+  <figcaption id="{{ $capID }}">{{ . | $.Page.RenderString }}</figcaption>
+  {{- end }}
+</figure>
+{{- $.Page.Store.Set "hasTikz" true }}
+{{- else }}
+  {{- $where := .Position.String }}
+  {{- if hugo.IsServer }}
+    {{- warnf "tikz: no SVG for the block at %s yet. Run npm run dev (or npm run tikz)." $where }}
+<pre class="tikz-missing"><code>{{ $src }}</code></pre>
+  {{- else }}
+    {{- errorf "tikz: no SVG for the block at %s. Run node scripts/tikz.mjs before hugo (npm run build)." $where }}
+  {{- end }}
+{{- end }}

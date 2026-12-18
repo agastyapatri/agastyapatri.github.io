@@ -30,8 +30,18 @@ jobs:
           hugo-version: ${{ env.HUGO_VERSION }}
           extended: true
 
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      # Renders ```tikz diagrams (scripts/tikz.mjs), then runs hugo --minify with the flag below.
       - name: Build
-        run: hugo --minify --baseURL "https://agastyapatri.github.io/"
+        run: npm run build -- --baseURL "https://agastyapatri.github.io/"
 
       - name: Replace pages with redirects to agastyapatri.com
         if: env.REDIRECT_TO_NEW_DOMAIN == 'true'

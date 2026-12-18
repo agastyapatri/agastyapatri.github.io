@@ -21,6 +21,11 @@
 {{- if .Store.Get "hasMath" }}
 <link rel="stylesheet" href="{{ "katex/katex.min.css" | relURL }}">
 {{- end }}
+{{- /* Computer Modern fonts for TikZ diagram labels, only on pages with a ```tikz block
+       (flag set by render-codeblock-tikz.html). Files copied from node-tikzjax by scripts/tikz.mjs. */}}
+{{- if .Store.Get "hasTikz" }}
+<link rel="stylesheet" href="{{ "tikz/fonts.css" | relURL }}">
+{{- end }}
 <link rel="icon" href="{{ "favicon.svg" | relURL }}" type="image/svg+xml">
 {{- /* Speculation rules: Chromium browsers fetch a same-site page once the pointer rests on its link (~200 ms)
        or a finger touches it, so the click usually opens instantly. Pages are a few KB, so wasted fetches are cheap.

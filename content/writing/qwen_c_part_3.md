@@ -8,14 +8,6 @@ project     = 'qwen-c'
 part        = 3
 +++
 
-<!-- How do inference engines like llama.cpp manage their memory? -->
-<!---->
-<!-- LLM inference engines move around large amounts of data through dozens of transformer layers to generate a token. They create thousands of intermediate tensors requiring arbitrary lifetimes. Using the C standard library's `malloc()` and `free()` everywhere quickly becomes untenable with allocation overhead in tight loops, poor memory alignment and risks of memory fragmentation. Not to mention the risks of severe memory leaks if my memory management discipline falls short. -->
-<!---->
-<!-- In my inference engine for Qwen2.5-0.5B, I've implemented an arena allocator backed by the POSIX mmap() syscall. A single large contiguous pool of memory gets allocated at program startup, and malloc's complexity gets traded in for a single bump of an offset. Each request from my allocator returns a cache-line aligned address: 64 bytes on x86-64, 128 on Apple silicon.  -->
-<!---->
-<!-- Here's my deep dive into arena allocators, mmap(), and how my allocator compares to a production allocator like llama.cpp -->
-<!-- // add a MANIM gif animation of an arena allocation -->
 
 LLM inference - at least the way I've envisioned it for `qwen.c` - requires large amounts of memory with an arbitrary lifetime. The standard practice in C is some sort of Dynamic Memory Allocation. An earlier, less educated version of me would have tried to `malloc` a bunch of nodes for the computational graph of the model, and would have had to traverse the graph, recursively freeing every node. Any inevitable bug on my part would lead to a memory leak that would compound from one token to the next. Not to mention, the risks of dangling pointers, use-after-frees, killing cache locality, memory fragmentation and bottlenecking. [A tale as old as time](https://agastyapatri.com/writing/microgpt-c/#looking-ahead). 
 

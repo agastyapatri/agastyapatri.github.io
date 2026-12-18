@@ -1,0 +1,16 @@
+{
+  "name": "agastyapatri-site",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "tikz": "node scripts/tikz.mjs",
+    "build": "node scripts/tikz.mjs && hugo --minify",
+    "dev": "node scripts/dev.mjs"
+  },
+  "engines": {
+    "node": ">=22"
+  },
+  "devDependencies": {
+    "node-tikzjax": "1.0.5"
+  }
+}

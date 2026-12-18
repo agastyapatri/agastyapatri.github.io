@@ -224,6 +224,15 @@ pre code { background: none; padding: 0; font-size: inherit; }
 pre.mermaid { background: none; padding: 0; text-align: center; font-family: var(--serif); font-size: 0.85rem; }
 pre.mermaid:not([data-processed]) { visibility: hidden; }
 pre.mermaid svg { max-width: 100%; height: auto; }
+/* TikZ diagrams: SVGs made by scripts/tikz.mjs, inlined by render-codeblock-tikz.html.
+   --w is the diagram's width in TeX points; --tikz-unit sets how big a point is. At 0.1em a 10pt
+   label is the size of body text. Black lines and text follow the text colour. Diagrams with other
+   colours (data-color) are inverted in dark mode instead, like the hand-drawn diagrams above. */
+.tikz { --tikz-unit: 0.1em; margin: 1.5rem 0; text-align: center; color: var(--fg); }
+.tikz svg { width: calc(var(--w) * var(--tikz-unit)); max-width: 100%; height: auto; fill: currentColor; overflow: visible; }
+.tikz figcaption { margin-top: 0.5rem; color: var(--muted); font-size: 0.85rem; }
+:root[data-theme="dark"] .tikz svg[data-color] { color: #000; filter: invert(1) hue-rotate(180deg); }
+.tikz-missing { outline: 1px dashed var(--accent); }
 
 /* Syntax highlighting. Dark = Neovim's retrobox (exact hex values, same group mapping).
    Light = gruvbox-material light hues, darkened to >= 4.5:1 contrast on the tan paper.
