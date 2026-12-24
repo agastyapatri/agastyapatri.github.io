@@ -1,47 +1,70 @@
 +++
 date = '2026-12-18T18:26:38+05:30'
-draft = true
+draft = false
 title = "How do next-token predictors determine the next token?"
-description = 'Understanding autoregressive decoding for the [`qwen.c`](https://github.com/agastyapatri/qwen.c) inference engine'
+description = 'Understanding autoregressive decoding and nucleus sampling for the [`qwen.c`](https://github.com/agastyapatri/qwen.c) inference engine'
 tags = ["llms"]
 project     = 'qwen-c'
 part        = 4
 +++
--   include a flow chart from tokens -> model -> logits -> temperature scaling -> top_k -> top_p -> draw -> append to tokens
--   display the math behind what every step does
--   show how the logit probability distribution is changing as the temperature changes
--   show how temperature = 0 collapses the sampling to argmax 
--   explain the logic behind top_k + top_p. 
--   show how top_k and top_p affect the distribution of logits
----
-In LLMs, like any other neural network, the [forward pass](https://agastyapatri.com/writing/qwen_c_part_2) really only just outputs a vector of logits, which are raw scores assigned to each token in the model's vocabulary. In the case of Qwen2.5-0.5B, this results in a vector of $[151936]$ unnormalized floats. Token generation is a step beyond this: a process by which the model is able to recursively generate a series of tokens which follow, logically, the ones that came before.
+In LLMs, like any other neural network, the [forward pass](https://agastyapatri.com/writing/qwen_c_part_2) really only just computes a single output. In this case they are the logits: raw scores assigned to each token in the model's vocabulary. For Qwen2.5-0.5B, this results in a vector of $[151936]$ unnormalized floats. Token generation is a step beyond this: a process by which the model is able to recursively generate a series of tokens which follow, plausibly, the ones that came before.
 
 This process is broadly known as **autoregressive decoding**.
 
 
 ##  Interpreting logits
--   Section laying out an intuitive understanding of what logits are and how they are the scores of every token in the vocabulary
+The last thing the model does in a forward pass is take the final hidden state $\hat{x}$ and compute its dot product with the embedding of every token in the vocabulary:
+$$
+z = E\,\hat{x} \;\in \mathbb{R}^{151936}, \qquad z_i = E_i \cdot \hat{x}
+$$
+$z_i$ is the logit of token $i$: a score for how well that token would follow everything the model has read so far. Logits aren't probabilities. They can be negative, they don't add up to anything in particular, and a logit of 15 means nothing on its own. What matters is the gap between one logit and another.
 
--   Insert a plot of what that looks like: x axis must be the token ids from 0 to 100. Y axis must be their raw logit values 
+To see some real ones, I gave `qwen.c` the prompt "Hello", which is a single token, and dumped the logits. Here are the first 101 of the 151936:
 
--   one-two line interpretation of that graph.
+```tikz {packages="pgfplots"}
+% alt: Stem plot of the raw logits of token ids 0 to 100 after the prompt Hello. Token 11, the comma, is the highest at 15.03.
+% caption: Raw logits for token ids 0 to 100, after a forward pass on the prompt "Hello".
+\begin{tikzpicture}
+\begin{axis}[
+  width=13.5cm, height=6.5cm,
+  axis lines=left, axis line style={-}, tick align=outside, tick style={black, thin},
+  ticklabel style={font=\footnotesize}, label style={font=\small}, title style={font=\small},
+  xmin=-1, xmax=101, ymin=-7, ymax=18, xtick={0,10,...,100},
+  xlabel={token id}, ylabel={logit $z_i$}, clip=false
+]
+\draw[thin] (axis cs:-1,0) -- (axis cs:101,0);
+\addplot[ycomb, black, line width=0.4pt, mark=*, mark size=0.9pt] coordinates {
+    (0,14.12) (1,6.99) (2,4.20) (3,5.42) (4,2.76) (5,7.24) (6,4.72) (7,5.97) (8,5.82) (9,4.23)
+    (10,5.79) (11,15.03) (12,8.92) (13,12.49) (14,8.46) (15,6.10) (16,7.29) (17,7.29) (18,7.78) (19,7.50)
+    (20,7.54) (21,6.11) (22,6.04) (23,6.16) (24,5.50) (25,9.59) (26,7.60) (27,5.71) (28,5.85) (29,5.01)
+    (30,7.75) (31,8.43) (32,6.43) (33,6.35) (34,7.77) (35,5.85) (36,6.93) (37,7.93) (38,7.88) (39,7.65)
+    (40,9.87) (41,8.18) (42,6.26) (43,7.19) (44,5.91) (45,6.26) (46,5.25) (47,6.85) (48,5.85) (49,6.62)
+    (50,6.76) (51,6.51) (52,6.81) (53,6.43) (54,6.66) (55,7.90) (56,6.82) (57,5.21) (58,5.38) (59,6.90)
+    (60,4.57) (61,4.25) (62,6.75) (63,4.67) (64,4.53) (65,3.77) (66,3.56) (67,0.09) (68,5.68) (69,5.22)
+    (70,4.97) (71,6.45) (72,8.57) (73,6.20) (74,3.83) (75,2.44) (76,0.51) (77,1.10) (78,5.89) (79,2.04)
+    (80,4.49) (81,1.69) (82,-0.74) (83,0.60) (84,5.35) (85,3.75) (86,2.15) (87,6.59) (88,5.64) (89,5.21)
+    (90,4.35) (91,5.42) (92,5.61) (93,8.85) (94,-3.23) (95,-2.95) (96,-5.10) (97,-1.13) (98,-5.69) (99,-1.28)
+    (100,-1.17)
+};
+\node[font=\footnotesize, anchor=south west] at (axis cs:11,15.1) {\texttt{,}\ \ (id 11)};
+\node[font=\footnotesize, anchor=south west] at (axis cs:-0.6,14.4) {\texttt{!}};
+\end{axis}
+\end{tikzpicture}
+```
 
+Ids 0 to 93 are the printable ASCII characters, from `!` to `~`. The comma has the highest logit here, 15.03, and also in the entire vocabulary, followed by `!` at 14.12. Both are sensible things to write after "Hello". Ids 94 to 100 are lone bytes from the middle of multi-byte characters, which are useless by themselves, and the model scores every one of them below zero.
+
+I'll use these same logits for the rest of this post.
 
 
 ##  Autoregressive Decoding 
-Describe the autoregressive process here 
--   softmax does  ""
--   top_k does ""
--   top_p does "" 
+I choose to interpret autoregressive decoding as a layer on top of the LLM, a loop encapsulating the model itself. The model is a function that maps a sequence of tokens to a vector of logits. The loop picks one token using those logits, appends it to the sequence, and calls the model again with the longer sequence:
+$$
+x_t \sim P(\,\cdot \mid x_0, x_1, \dots, x_{t-1})
+$$
+It is *autoregressive* because each token is predicted from the ones before it, including those the model generated itself. The model has no memory of having made a choice. A token it generated and a token I typed look exactly the same to it, so an odd choice early on affects everything that comes after.
 
-
-
-
-
-
-
-
-```tikz {libraries="arrows.meta,shapes.geometric,fit" caption="Each pass through this loop runs the token sequnce through model once and appends one token."}
+```tikz {libraries="arrows.meta,shapes.geometric,fit" caption="Each pass through this loop runs the token sequence through the model once and appends one token."}
 \begin{tikzpicture}[
   >={Stealth[length=5pt]},
   every node/.style={font=\small, align=center},
@@ -82,40 +105,408 @@ Describe the autoregressive process here
 \end{tikzpicture}
 ```
 
-Let's now understand each step of the sampling process.
+The loop ends when the sequence reaches its maximum length. `qwen.c` also stops if the model picks the end-of-sequence token, which is how the model says that it's done.
+
+The forward pass is deterministic: the same tokens give the same logits. Any variety in the output has to come from the dashed box, where the logits are turned into one token. Let's now understand each step of the sampling process.
 
 
-##  Temperature scaling 
--   talk about the effect temperature has over the logits. 
--   show a plot of the logits post scaling
--   talk about how temp = 0 basically boils down to greedy sampling and `argmax`   
--   show a plot of that
--   talk about the downsides of temp = 0
-
-##  Softmax over the scaled logits 
--   Talk about how the softmax function over the scaled logits 
--   Show a plot post softmax
-
-##  $\mathrm{top}$-$k$: selecting the $k$ most likely tokens 
--   Short section: the k most likely tokens are kept and the rest are masked
--   show the plot of the logits post this op
-
-##  $\mathrm{top}$-$p$, or, nucleus sampling 
--   explain the algorithm - based on p, the smallest set of tokens such that their cumulative probability >= p is selected 
--   show the plot of that, if possible 
-
-##  drawing 
--   explain the role of the random seed and the next token generation
+##  Nucleus Sampling 
+Strictly speaking, nucleus sampling is another name for just the $\mathrm{top}$-$p$ step, from [the paper that introduced it](https://arxiv.org/abs/1904.09751). In `qwen.c`, `nucleus_sampling()` is the function that does everything in the dashed box: it takes in the logits, a temperature $T$, $k$, $p$ and a random seed, and returns the id of the next token.
 
 
-Show the code of `qwen_sample()`
+###  Temperature scaling 
+The first step is to divide every logit by the temperature:
+$$
+z_i \leftarrow \frac{z_i}{T}
+$$
+This can't change which token is in the lead, since dividing by a positive number preserves the order. It does change the size of the lead. $T < 1$ stretches the gaps between the logits and $T > 1$ shrinks them:
+
+```tikz {packages="pgfplots"}
+% alt: Three stem plots of the logits of token ids 0 to 100 divided by temperatures of 0.5, 1 and 2, on the same vertical scale.
+% caption: The same logits divided by $T = 0.5$, $1$ and $2$. The order of the tokens never changes, only the gaps between them.
+\begin{tikzpicture}
+\begin{axis}[
+  at={(0,-0.0cm)}, width=13.5cm, height=4.2cm,
+  axis lines=left, axis line style={-}, tick align=outside, tick style={black, thin},
+  ticklabel style={font=\footnotesize}, label style={font=\small}, title style={font=\small},
+  xmin=-1, xmax=101, ymin=-13, ymax=33, xtick={0,10,...,100}, ytick={-10,0,10,20,30}, xticklabels={},
+  ylabel={$z_i / T$}, clip=false
+]
+\draw[thin] (axis cs:-1,0) -- (axis cs:101,0);
+\addplot[ycomb, black, line width=0.4pt, mark=*, mark size=0.9pt] coordinates {
+    (0,28.24) (1,13.98) (2,8.41) (3,10.85) (4,5.52) (5,14.48) (6,9.44) (7,11.94) (8,11.64) (9,8.47)
+    (10,11.57) (11,30.06) (12,17.83) (13,24.97) (14,16.93) (15,12.19) (16,14.58) (17,14.57) (18,15.57) (19,15.00)
+    (20,15.08) (21,12.21) (22,12.07) (23,12.32) (24,10.99) (25,19.18) (26,15.21) (27,11.42) (28,11.69) (29,10.02)
+    (30,15.51) (31,16.86) (32,12.86) (33,12.70) (34,15.54) (35,11.70) (36,13.86) (37,15.85) (38,15.76) (39,15.30)
+    (40,19.74) (41,16.36) (42,12.52) (43,14.38) (44,11.83) (45,12.51) (46,10.50) (47,13.70) (48,11.70) (49,13.24)
+    (50,13.53) (51,13.01) (52,13.62) (53,12.86) (54,13.31) (55,15.81) (56,13.64) (57,10.42) (58,10.77) (59,13.80)
+    (60,9.13) (61,8.51) (62,13.50) (63,9.34) (64,9.07) (65,7.53) (66,7.13) (67,0.18) (68,11.37) (69,10.44)
+    (70,9.95) (71,12.91) (72,17.13) (73,12.40) (74,7.66) (75,4.89) (76,1.02) (77,2.19) (78,11.78) (79,4.07)
+    (80,8.99) (81,3.38) (82,-1.47) (83,1.20) (84,10.70) (85,7.50) (86,4.29) (87,13.17) (88,11.29) (89,10.42)
+    (90,8.70) (91,10.83) (92,11.23) (93,17.69) (94,-6.46) (95,-5.91) (96,-10.20) (97,-2.27) (98,-11.38) (99,-2.56)
+    (100,-2.34)
+};
+\node[font=\small, anchor=north east] at (rel axis cs:1,1) {$T = 0.5$};
+\end{axis}
+\begin{axis}[
+  at={(0,-3.5cm)}, width=13.5cm, height=4.2cm,
+  axis lines=left, axis line style={-}, tick align=outside, tick style={black, thin},
+  ticklabel style={font=\footnotesize}, label style={font=\small}, title style={font=\small},
+  xmin=-1, xmax=101, ymin=-13, ymax=33, xtick={0,10,...,100}, ytick={-10,0,10,20,30}, xticklabels={},
+  ylabel={$z_i / T$}, clip=false
+]
+\draw[thin] (axis cs:-1,0) -- (axis cs:101,0);
+\addplot[ycomb, black, line width=0.4pt, mark=*, mark size=0.9pt] coordinates {
+    (0,14.12) (1,6.99) (2,4.20) (3,5.42) (4,2.76) (5,7.24) (6,4.72) (7,5.97) (8,5.82) (9,4.23)
+    (10,5.79) (11,15.03) (12,8.92) (13,12.49) (14,8.46) (15,6.10) (16,7.29) (17,7.29) (18,7.78) (19,7.50)
+    (20,7.54) (21,6.11) (22,6.04) (23,6.16) (24,5.50) (25,9.59) (26,7.60) (27,5.71) (28,5.85) (29,5.01)
+    (30,7.75) (31,8.43) (32,6.43) (33,6.35) (34,7.77) (35,5.85) (36,6.93) (37,7.93) (38,7.88) (39,7.65)
+    (40,9.87) (41,8.18) (42,6.26) (43,7.19) (44,5.91) (45,6.26) (46,5.25) (47,6.85) (48,5.85) (49,6.62)
+    (50,6.76) (51,6.51) (52,6.81) (53,6.43) (54,6.66) (55,7.90) (56,6.82) (57,5.21) (58,5.38) (59,6.90)
+    (60,4.57) (61,4.25) (62,6.75) (63,4.67) (64,4.53) (65,3.77) (66,3.56) (67,0.09) (68,5.68) (69,5.22)
+    (70,4.97) (71,6.45) (72,8.57) (73,6.20) (74,3.83) (75,2.44) (76,0.51) (77,1.10) (78,5.89) (79,2.04)
+    (80,4.49) (81,1.69) (82,-0.74) (83,0.60) (84,5.35) (85,3.75) (86,2.15) (87,6.59) (88,5.64) (89,5.21)
+    (90,4.35) (91,5.42) (92,5.61) (93,8.85) (94,-3.23) (95,-2.95) (96,-5.10) (97,-1.13) (98,-5.69) (99,-1.28)
+    (100,-1.17)
+};
+\node[font=\small, anchor=north east] at (rel axis cs:1,1) {$T = 1$};
+\end{axis}
+\begin{axis}[
+  at={(0,-7.0cm)}, width=13.5cm, height=4.2cm,
+  axis lines=left, axis line style={-}, tick align=outside, tick style={black, thin},
+  ticklabel style={font=\footnotesize}, label style={font=\small}, title style={font=\small},
+  xmin=-1, xmax=101, ymin=-13, ymax=33, xtick={0,10,...,100}, ytick={-10,0,10,20,30},
+  xlabel={token id}, ylabel={$z_i / T$}, clip=false
+]
+\draw[thin] (axis cs:-1,0) -- (axis cs:101,0);
+\addplot[ycomb, black, line width=0.4pt, mark=*, mark size=0.9pt] coordinates {
+    (0,7.06) (1,3.50) (2,2.10) (3,2.71) (4,1.38) (5,3.62) (6,2.36) (7,2.99) (8,2.91) (9,2.12)
+    (10,2.89) (11,7.51) (12,4.46) (13,6.24) (14,4.23) (15,3.05) (16,3.65) (17,3.64) (18,3.89) (19,3.75)
+    (20,3.77) (21,3.05) (22,3.02) (23,3.08) (24,2.75) (25,4.80) (26,3.80) (27,2.86) (28,2.92) (29,2.50)
+    (30,3.88) (31,4.22) (32,3.22) (33,3.18) (34,3.89) (35,2.92) (36,3.46) (37,3.96) (38,3.94) (39,3.83)
+    (40,4.94) (41,4.09) (42,3.13) (43,3.59) (44,2.96) (45,3.13) (46,2.63) (47,3.43) (48,2.93) (49,3.31)
+    (50,3.38) (51,3.25) (52,3.40) (53,3.21) (54,3.33) (55,3.95) (56,3.41) (57,2.60) (58,2.69) (59,3.45)
+    (60,2.28) (61,2.13) (62,3.37) (63,2.33) (64,2.27) (65,1.88) (66,1.78) (67,0.04) (68,2.84) (69,2.61)
+    (70,2.49) (71,3.23) (72,4.28) (73,3.10) (74,1.91) (75,1.22) (76,0.26) (77,0.55) (78,2.94) (79,1.02)
+    (80,2.25) (81,0.85) (82,-0.37) (83,0.30) (84,2.67) (85,1.87) (86,1.07) (87,3.29) (88,2.82) (89,2.60)
+    (90,2.17) (91,2.71) (92,2.81) (93,4.42) (94,-1.62) (95,-1.48) (96,-2.55) (97,-0.57) (98,-2.84) (99,-0.64)
+    (100,-0.58)
+};
+\node[font=\small, anchor=north east] at (rel axis cs:1,1) {$T = 2$};
+\end{axis}
+\end{tikzpicture}
+```
+
+The gap between `,` and `!` is 0.91 at $T = 1$. It doubles to 1.81 at $T = 0.5$, and halves to 0.45 at $T = 2$. The softmax in the next step turns the gap between two logits into the ratio of their probabilities:
+$$
+\frac{p_i}{p_j} = e^{(z_i - z_j)/T}
+$$
+So the comma is 6.1 times as likely as the exclamation mark at $T = 0.5$, 2.5 times at $T = 1$, and only 1.6 times at $T = 2$. Low temperatures favour the front-runners, and high temperatures give the outsiders a chance.
+
+As $T \rightarrow 0$, the ratio between the top token and any other token goes to infinity. By $T = 0.1$ the comma already has a probability of 0.9999. At $T = 0$ it has all of it, and sampling collapses into an `argmax`:
+$$
+x_t = \underset{i}{\mathrm{argmax}}\; z_i
+$$
+
+```tikz {packages="pgfplots"}
+% alt: Stem plot of the distribution at temperature 0. Token 11, the comma, has probability 1 and every other token has 0.
+% caption: $T = 0$: all of the probability sits on the token with the largest logit.
+\begin{tikzpicture}
+\begin{axis}[
+  width=13.5cm, height=4.6cm,
+  axis lines=left, axis line style={-}, tick align=outside, tick style={black, thin},
+  ticklabel style={font=\footnotesize}, label style={font=\small}, title style={font=\small},
+  xmin=-1, xmax=101, ymin=0, ymax=1.15, xtick={0,10,...,100}, ytick={0,0.5,1},
+  xlabel={token id}, ylabel={$p_i$}, clip=false
+]
+\addplot[ycomb, black, line width=0.4pt, mark=*, mark size=0.9pt] coordinates {
+    (0,0) (1,0) (2,0) (3,0) (4,0) (5,0) (6,0) (7,0) (8,0) (9,0)
+    (10,0) (11,1) (12,0) (13,0) (14,0) (15,0) (16,0) (17,0) (18,0) (19,0)
+    (20,0) (21,0) (22,0) (23,0) (24,0) (25,0) (26,0) (27,0) (28,0) (29,0)
+    (30,0) (31,0) (32,0) (33,0) (34,0) (35,0) (36,0) (37,0) (38,0) (39,0)
+    (40,0) (41,0) (42,0) (43,0) (44,0) (45,0) (46,0) (47,0) (48,0) (49,0)
+    (50,0) (51,0) (52,0) (53,0) (54,0) (55,0) (56,0) (57,0) (58,0) (59,0)
+    (60,0) (61,0) (62,0) (63,0) (64,0) (65,0) (66,0) (67,0) (68,0) (69,0)
+    (70,0) (71,0) (72,0) (73,0) (74,0) (75,0) (76,0) (77,0) (78,0) (79,0)
+    (80,0) (81,0) (82,0) (83,0) (84,0) (85,0) (86,0) (87,0) (88,0) (89,0)
+    (90,0) (91,0) (92,0) (93,0) (94,0) (95,0) (96,0) (97,0) (98,0) (99,0)
+    (100,0)
+};
+\node[font=\footnotesize, anchor=west] at (axis cs:12,1) {\texttt{,}\ \ (id 11)};
+\node[font=\small, anchor=north east] at (rel axis cs:1,1) {$T = 0$};
+\end{axis}
+\end{tikzpicture}
+```
+
+This is called **greedy** decoding. Dividing by zero isn't an option, so the code treats it as a special case. It finds the largest logit, and if `temp == 0.0f` it returns that index and skips everything else. It does the same for `top_k == 1`, since there would only be one token left to choose from. These are the defaults of the CLI, so `qwen.c` is greedy unless told otherwise.
+
+Greedy decoding is great for testing, because the output can be compared token by token with the HuggingFace implementation. It has its downsides for generating text:
+-   **There is only one answer.** "Hello" will always become "Hello, I'm trying to create a function that takes a list of numbers and returns the sum of all the numbers in the list", no matter how many times I ask.
+-   **It is short-sighted.** Choosing the most likely token at every step doesn't necessarily lead to the most likely sequence. A slightly worse token now could have led to a much better sentence, and greedy decoding will never find out.
+-   **It can get stuck.** Once a phrase has been repeated, repeating it again becomes more likely, and with no randomness there is no way out of the loop. The nucleus sampling paper has plenty of examples of this.
+
+###  Softmax over the scaled logits 
+The softmax turns the scaled logits into a probability distribution: every value is positive, and all 151936 of them add up to 1.
+$$
+p_i = \frac{e^{(z_i - m)/T}}{\displaystyle\sum_{j} e^{(z_j - m)/T}}, \qquad m = \max_j z_j
+$$
+Subtracting the maximum $m$ doesn't change the result, as it cancels out between the numerator and the denominator. It keeps the largest exponent at 0, so `expf` can't overflow. In `qwen.c` the temperature and the softmax are handled in the same loop:
+```c
+f32 denom = 0;
+f32 inv_temp = 1.0f / temp;
+f32 max = logits[max_index];
+for(size_t i = 0; i < vocab_size; i++){
+    logits[i] = expf((logits[i] - max) * inv_temp);
+    denom += logits[i];
+}
+denom = 1.0f / denom;
+for(size_t i = 0; i < vocab_size; i++)
+    logits[i] = logits[i] * denom;
+```
+
+```tikz {packages="pgfplots"}
+% alt: Three stem plots of the probabilities of token ids 0 to 100 at temperatures 0.5, 1 and 2. The comma falls from 0.68 to 0.24 to 0.008.
+% caption: Probabilities after the softmax, for token ids 0 to 100. The softmax runs over all 151936 tokens, so the stems in a panel don't add up to 1.
+\begin{tikzpicture}
+\begin{axis}[
+  at={(0,-0.0cm)}, width=13.5cm, height=4.2cm,
+  axis lines=left, axis line style={-}, tick align=outside, tick style={black, thin},
+  ticklabel style={font=\footnotesize}, label style={font=\small}, title style={font=\small},
+  xmin=-1, xmax=101, ymin=0, ymax=0.78, xtick={0,10,...,100}, ytick={0,0.25,0.5,0.75}, xticklabels={},
+  ylabel={$p_i$}, clip=false
+]
+\addplot[ycomb, black, line width=0.4pt, mark=*, mark size=0.9pt] coordinates {
+    (0,0.1114) (1,0.0000) (2,0.0000) (3,0.0000) (4,0.0000) (5,0.0000) (6,0.0000) (7,0.0000) (8,0.0000) (9,0.0000)
+    (10,0.0000) (11,0.6840) (12,0.0000) (13,0.0042) (14,0.0000) (15,0.0000) (16,0.0000) (17,0.0000) (18,0.0000) (19,0.0000)
+    (20,0.0000) (21,0.0000) (22,0.0000) (23,0.0000) (24,0.0000) (25,0.0000) (26,0.0000) (27,0.0000) (28,0.0000) (29,0.0000)
+    (30,0.0000) (31,0.0000) (32,0.0000) (33,0.0000) (34,0.0000) (35,0.0000) (36,0.0000) (37,0.0000) (38,0.0000) (39,0.0000)
+    (40,0.0000) (41,0.0000) (42,0.0000) (43,0.0000) (44,0.0000) (45,0.0000) (46,0.0000) (47,0.0000) (48,0.0000) (49,0.0000)
+    (50,0.0000) (51,0.0000) (52,0.0000) (53,0.0000) (54,0.0000) (55,0.0000) (56,0.0000) (57,0.0000) (58,0.0000) (59,0.0000)
+    (60,0.0000) (61,0.0000) (62,0.0000) (63,0.0000) (64,0.0000) (65,0.0000) (66,0.0000) (67,0.0000) (68,0.0000) (69,0.0000)
+    (70,0.0000) (71,0.0000) (72,0.0000) (73,0.0000) (74,0.0000) (75,0.0000) (76,0.0000) (77,0.0000) (78,0.0000) (79,0.0000)
+    (80,0.0000) (81,0.0000) (82,0.0000) (83,0.0000) (84,0.0000) (85,0.0000) (86,0.0000) (87,0.0000) (88,0.0000) (89,0.0000)
+    (90,0.0000) (91,0.0000) (92,0.0000) (93,0.0000) (94,0.0000) (95,0.0000) (96,0.0000) (97,0.0000) (98,0.0000) (99,0.0000)
+    (100,0.0000)
+};
+\node[font=\small, anchor=north east] at (rel axis cs:1,1) {$T = 0.5$};
+\node[font=\footnotesize, anchor=south west] at (axis cs:11,0.684) {0.684};
+\end{axis}
+\begin{axis}[
+  at={(0,-3.5cm)}, width=13.5cm, height=4.2cm,
+  axis lines=left, axis line style={-}, tick align=outside, tick style={black, thin},
+  ticklabel style={font=\footnotesize}, label style={font=\small}, title style={font=\small},
+  xmin=-1, xmax=101, ymin=0, ymax=0.78, xtick={0,10,...,100}, ytick={0,0.25,0.5,0.75}, xticklabels={},
+  ylabel={$p_i$}, clip=false
+]
+\addplot[ycomb, black, line width=0.4pt, mark=*, mark size=0.9pt] coordinates {
+    (0,0.0983) (1,0.0001) (2,0.0000) (3,0.0000) (4,0.0000) (5,0.0001) (6,0.0000) (7,0.0000) (8,0.0000) (9,0.0000)
+    (10,0.0000) (11,0.2435) (12,0.0005) (13,0.0192) (14,0.0003) (15,0.0000) (16,0.0001) (17,0.0001) (18,0.0002) (19,0.0001)
+    (20,0.0001) (21,0.0000) (22,0.0000) (23,0.0000) (24,0.0000) (25,0.0011) (26,0.0001) (27,0.0000) (28,0.0000) (29,0.0000)
+    (30,0.0002) (31,0.0003) (32,0.0000) (33,0.0000) (34,0.0002) (35,0.0000) (36,0.0001) (37,0.0002) (38,0.0002) (39,0.0002)
+    (40,0.0014) (41,0.0003) (42,0.0000) (43,0.0001) (44,0.0000) (45,0.0000) (46,0.0000) (47,0.0001) (48,0.0000) (49,0.0001)
+    (50,0.0001) (51,0.0000) (52,0.0001) (53,0.0000) (54,0.0001) (55,0.0002) (56,0.0001) (57,0.0000) (58,0.0000) (59,0.0001)
+    (60,0.0000) (61,0.0000) (62,0.0001) (63,0.0000) (64,0.0000) (65,0.0000) (66,0.0000) (67,0.0000) (68,0.0000) (69,0.0000)
+    (70,0.0000) (71,0.0000) (72,0.0004) (73,0.0000) (74,0.0000) (75,0.0000) (76,0.0000) (77,0.0000) (78,0.0000) (79,0.0000)
+    (80,0.0000) (81,0.0000) (82,0.0000) (83,0.0000) (84,0.0000) (85,0.0000) (86,0.0000) (87,0.0001) (88,0.0000) (89,0.0000)
+    (90,0.0000) (91,0.0000) (92,0.0000) (93,0.0005) (94,0.0000) (95,0.0000) (96,0.0000) (97,0.0000) (98,0.0000) (99,0.0000)
+    (100,0.0000)
+};
+\node[font=\small, anchor=north east] at (rel axis cs:1,1) {$T = 1$};
+\node[font=\footnotesize, anchor=south west] at (axis cs:11,0.244) {0.244};
+\end{axis}
+\begin{axis}[
+  at={(0,-7.0cm)}, width=13.5cm, height=4.2cm,
+  axis lines=left, axis line style={-}, tick align=outside, tick style={black, thin},
+  ticklabel style={font=\footnotesize}, label style={font=\small}, title style={font=\small},
+  xmin=-1, xmax=101, ymin=0, ymax=0.78, xtick={0,10,...,100}, ytick={0,0.25,0.5,0.75},
+  xlabel={token id}, ylabel={$p_i$}, clip=false
+]
+\addplot[ycomb, black, line width=0.4pt, mark=*, mark size=0.9pt] coordinates {
+    (0,0.0053) (1,0.0002) (2,0.0000) (3,0.0001) (4,0.0000) (5,0.0002) (6,0.0000) (7,0.0001) (8,0.0001) (9,0.0000)
+    (10,0.0001) (11,0.0084) (12,0.0004) (13,0.0024) (14,0.0003) (15,0.0001) (16,0.0002) (17,0.0002) (18,0.0002) (19,0.0002)
+    (20,0.0002) (21,0.0001) (22,0.0001) (23,0.0001) (24,0.0001) (25,0.0006) (26,0.0002) (27,0.0001) (28,0.0001) (29,0.0001)
+    (30,0.0002) (31,0.0003) (32,0.0001) (33,0.0001) (34,0.0002) (35,0.0001) (36,0.0001) (37,0.0002) (38,0.0002) (39,0.0002)
+    (40,0.0006) (41,0.0003) (42,0.0001) (43,0.0002) (44,0.0001) (45,0.0001) (46,0.0001) (47,0.0001) (48,0.0001) (49,0.0001)
+    (50,0.0001) (51,0.0001) (52,0.0001) (53,0.0001) (54,0.0001) (55,0.0002) (56,0.0001) (57,0.0001) (58,0.0001) (59,0.0001)
+    (60,0.0000) (61,0.0000) (62,0.0001) (63,0.0000) (64,0.0000) (65,0.0000) (66,0.0000) (67,0.0000) (68,0.0001) (69,0.0001)
+    (70,0.0001) (71,0.0001) (72,0.0003) (73,0.0001) (74,0.0000) (75,0.0000) (76,0.0000) (77,0.0000) (78,0.0001) (79,0.0000)
+    (80,0.0000) (81,0.0000) (82,0.0000) (83,0.0000) (84,0.0001) (85,0.0000) (86,0.0000) (87,0.0001) (88,0.0001) (89,0.0001)
+    (90,0.0000) (91,0.0001) (92,0.0001) (93,0.0004) (94,0.0000) (95,0.0000) (96,0.0000) (97,0.0000) (98,0.0000) (99,0.0000)
+    (100,0.0000)
+};
+\node[font=\small, anchor=north east] at (rel axis cs:1,1) {$T = 2$};
+\node[font=\footnotesize, anchor=south west] at (axis cs:11,0.008) {0.008};
+\end{axis}
+\end{tikzpicture}
+```
+
+The exponential is brutal to anything that isn't near the top. In the first plot, most of these tokens had respectable logits between 4 and 8. After the softmax, all but two or three of them are indistinguishable from zero.
+
+The panel for $T = 2$ looks empty because the probability has been spread thinly over the whole vocabulary. The comma is still the most likely token, but with a probability of just 0.008. The 40 most likely tokens put together only have 7.5% of the total, and the rest is shared by more than 150,000 tokens, most of which would make no sense here.
+
+This long tail is a problem at normal temperatures too. Each token in it is very unlikely, but there are a lot of them. At $T = 1$, the tokens outside the top 20 hold 24% of the probability, so about one draw in four would come from there. The next two steps exist to cut the tail off.
+
+###  $\mathrm{top}$-$k$: selecting the $k$ most likely tokens 
+Sort the tokens by probability, keep the first $k$, and mask the rest:
+$$
+p_i \leftarrow
+\begin{cases}
+p_i & \text{if } i \text{ is among the } k \text{ most likely tokens} \\
+0 & \text{otherwise}
+\end{cases}
+$$
+In terms of the logits, masking a token is the same as setting its logit to $-\infty$. From here on, I'll use $T = 1$ and $k = 20$, and arrange the tokens by rank instead of by id:
+
+```tikz {packages="pgfplots"}
+% alt: Stem plot of the 30 largest logits in descending order. The first 20 are kept and the other 10 are greyed out.
+% caption: The 30 largest logits, sorted, with $k = 20$. The greyed-out tokens are masked. Labels leave out leading spaces; `U+FF0C` is the full-width comma.
+\begin{tikzpicture}
+\begin{axis}[
+  width=13.5cm, height=6.2cm,
+  axis lines=left, axis line style={-}, tick align=outside, tick style={black, thin},
+  ticklabel style={font=\footnotesize}, label style={font=\small}, title style={font=\small},
+  xmin=0.3, xmax=30.7, ymin=0, ymax=17,
+  xtick={1,...,30}, xticklabels={{\texttt{,}},{\texttt{!}},{\texttt{I}},{\texttt{U+FF0C}},{\texttt{everyone}},{\texttt{there}},{\texttt{,\textbackslash n\textbackslash n}},{\texttt{and}},{\texttt{.}},{\texttt{,\textbackslash n}},{\texttt{all}},{\texttt{guys}},{\texttt{\textbackslash n\textbackslash n}},{\texttt{my}},{\texttt{friends}},{\texttt{i}},{\texttt{Everyone}},{\texttt{\textbackslash n}},{\texttt{everybody}},{\texttt{Friends}},{\texttt{again}},{\texttt{we}},{\texttt{!\textbackslash n\textbackslash n}},{\texttt{world}},{\texttt{the}},{\texttt{World}},{\texttt{All}},{\texttt{Guest}},{\texttt{please}},{\texttt{people}}},
+  x tick label style={rotate=90, anchor=east, font=\scriptsize},
+  ylabel={logit $z_i$}, clip=false
+]
+\addplot[ycomb, black, line width=0.4pt, mark=*, mark size=1.2pt] coordinates {
+    (1,15.03) (2,14.12) (3,13.84) (4,13.80) (5,13.49) (6,13.10) (7,12.83) (8,12.75) (9,12.49) (10,12.28)
+    (11,12.20) (12,12.15) (13,11.91) (14,11.79) (15,11.79) (16,11.69) (17,11.52) (18,11.47) (19,11.44) (20,11.37)
+};
+\addplot[ycomb, black!35, line width=0.4pt, mark=*, mark size=1.2pt] coordinates {
+    (21,11.14) (22,11.10) (23,11.01) (24,10.97) (25,10.90) (26,10.80) (27,10.65) (28,10.57) (29,10.46) (30,10.45)
+};
+\draw[dashed] (axis cs:20.5,0) -- (axis cs:20.5,16) node[above, font=\small] {$k = 20$};
+\end{axis}
+\end{tikzpicture}
+```
+
+These are mostly decent ways to continue from "Hello", which is reassuring. `qwen.c` doesn't write any zeros: it sorts an array of (probability, index) pairs with `qsort`, and never looks past the first $k$ entries.
+
+The weakness of $\mathrm{top}$-$k$ is that $k$ is fixed, whatever the distribution looks like. There is hardly any difference between the 20th token, `Friends` at 11.37, and the 21st, `again` at 11.14, but one stays and the other goes. And when the model is almost certain of the next token, $k = 20$ still lets in 19 others.
+
+###  $\mathrm{top}$-$p$
+$\mathrm{top}$-$p$ lets the distribution decide how many tokens to keep. Walk down the sorted list, adding up the probabilities, and stop as soon as the total reaches $p$. The tokens visited so far are the **nucleus**: the smallest set of tokens whose cumulative probability is at least $p$. With the tokens sorted so that $p_1 \geq p_2 \geq \dots$, the size of the nucleus is
+$$
+n = \min \left\{ m \;:\; \sum_{i=1}^{m} p_i \;\geq\; p \cdot S_k \right\}, \qquad S_k = \sum_{i=1}^{k} p_i
+$$
+$S_k$ is there because $\mathrm{top}$-$k$ has already thrown some of the probability away. The 20 survivors only add up to $S_k = 0.756$, so $p = 0.9$ has to mean 90% of what is left. The code multiplies the threshold by $S_k$ instead of dividing every probability by it:
+```c
+f32 s_p = 0.0f;
+i32 cutoff = topk;
+for(i32 i = 0; i < topk; i++){
+    s_p += buf[i].prob;
+    if(s_p >= top_p * s_k){
+        cutoff = i + 1;
+        break;
+    }
+}
+```
+
+```tikz {packages="pgfplots"}
+% alt: Probabilities of the 20 tokens kept by top-k as stems, with their running total as a staircase. The total crosses 0.9 at token 12 and the later tokens are greyed out.
+% caption: The stems are the probabilities of the 20 tokens left after top-$k$, rescaled to add up to 1. The staircase is their running total, which first reaches $p = 0.9$ at token 12.
+\begin{tikzpicture}
+\begin{axis}[
+  width=13.5cm, height=7cm,
+  axis lines=left, axis line style={-}, tick align=outside, tick style={black, thin},
+  ticklabel style={font=\footnotesize}, label style={font=\small}, title style={font=\small},
+  xmin=0.3, xmax=20.7, ymin=0, ymax=1.08, ytick={0,0.2,0.4,0.6,0.8,1},
+  xtick={1,...,20}, xticklabels={{\texttt{,}},{\texttt{!}},{\texttt{I}},{\texttt{U+FF0C}},{\texttt{everyone}},{\texttt{there}},{\texttt{,\textbackslash n\textbackslash n}},{\texttt{and}},{\texttt{.}},{\texttt{,\textbackslash n}},{\texttt{all}},{\texttt{guys}},{\texttt{\textbackslash n\textbackslash n}},{\texttt{my}},{\texttt{friends}},{\texttt{i}},{\texttt{Everyone}},{\texttt{\textbackslash n}},{\texttt{everybody}},{\texttt{Friends}}},
+  x tick label style={rotate=90, anchor=east, font=\scriptsize},
+  ylabel={probability}, clip=false
+]
+\addplot[ycomb, black, line width=0.4pt, mark=*, mark size=1.2pt] coordinates {
+    (1,0.3222) (2,0.1300) (3,0.0977) (4,0.0947) (5,0.0692) (6,0.0470) (7,0.0359) (8,0.0330) (9,0.0254) (10,0.0207)
+    (11,0.0191) (12,0.0180)
+};
+\addplot[ycomb, black!35, line width=0.4pt, mark=*, mark size=1.2pt] coordinates {
+    (13,0.0143) (14,0.0127) (15,0.0126) (16,0.0114) (17,0.0097) (18,0.0092) (19,0.0089) (20,0.0083)
+};
+\addplot[const plot mark mid, black, line width=0.6pt] coordinates {
+    (1,0.3222) (2,0.4523) (3,0.5500) (4,0.6446) (5,0.7138) (6,0.7609) (7,0.7968) (8,0.8298) (9,0.8551) (10,0.8758)
+    (11,0.8949) (12,0.9129) (13,0.9272) (14,0.9399) (15,0.9525) (16,0.9639) (17,0.9736) (18,0.9828) (19,0.9917) (20,1.0000)
+};
+\draw[dashed] (axis cs:0.3,0.9) node[above right, font=\small] {$p = 0.9$} -- (axis cs:20.7,0.9);
+\node[font=\small, anchor=north west] at (axis cs:7.7,0.68) {running total};
+\end{axis}
+\end{tikzpicture}
+```
+
+The running total is 0.895 after 11 tokens and 0.913 after 12, so the nucleus has 12 tokens in it and the other 8 are dropped.
+
+The size of the nucleus follows the model's confidence. Without $\mathrm{top}$-$k$, $p = 0.9$ on these logits would keep 4 tokens at $T = 0.5$, 254 at $T = 1$ and 58,052 at $T = 2$. That last number is a good reason to use the two together: $\mathrm{top}$-$k$ puts a hard limit on the number of candidates, and $\mathrm{top}$-$p$ trims it further when the model is sure of itself.
+
+###  Drawing 
+What's left is to pick one of the 12 tokens at random, in proportion to their probabilities. Imagine laying them end to end on a line, each one as long as its probability. The line has a total length of $S_p = 0.690$. Throw a dart at it, and return the token that it lands on:
+$$
+\begin{aligned}
+u &= r \cdot S_p, \qquad r \sim \mathcal{U}[0, 1) \\
+x_t &= \text{the first token whose running total} \geq u
+\end{aligned}
+$$
+Multiplying $r$ by $S_p$ does the job of renormalizing the probabilities one final time. For example, $r = 0.75$ gives $u = 0.517$. The running total is 0.487 after the fourth token and 0.539 after the fifth, so the next token is ` everyone`.
+```c
+f32 u = randf32(rand_seed) * s_p;
+s_p = 0.0f;
+for(i32 i = 0; i < cutoff; i++){
+    s_p += buf[i].prob;
+    if(s_p >= u)
+        return buf[i].idx;
+}
+```
+$r$ comes from `randf32()`, a small [xorshift](https://en.wikipedia.org/wiki/Xorshift) generator. It isn't really random: it takes a 64 bit integer, scrambles it with three shifts and XORs, and uses the top 24 bits of the result to make a float. The scrambled integer is written back through the `rand_seed` pointer, and becomes the starting point for the next draw.
+
+The seed is the value the generator starts from, so it fixes the entire sequence of random numbers. The same prompt, settings and seed will generate the same text every time, which makes a sampled output reproducible. Changing the seed changes the text. Here is what `qwen.c` generates from "Hello" with $T = 1$, $k = 20$ and $p = 0.9$, up to a length of 14 tokens{{<sidenote>}}All three start with a comma, and that isn't a coincidence. When the seed is a small number, the first output of xorshift is practically zero, so the first draw always lands on the most likely token. It takes a few draws for the numbers to spread out.{{</sidenote>}}:
+
+| Seed | Output |
+| :--- | :----- |
+| 1 | Hello, I am writing a book and have to use a word from |
+| 2 | Hello, I'm a new user here on StackOverflow. I |
+| 3 | Hello, I have a question. I'm a newbie to Python and |
 
 
+##  Putting it together
+`qwen_generate()` is the loop from the flow chart. It allocates the buffers for the forward pass once, and then alternates between `qwen_forward()` and `nucleus_sampling()` until it runs out of room or the model decides to stop:
+```c
+[[nodiscard]] QWEN_STATUS qwen_generate(QWEN* model, i32* token_ids, i32* seq_len,
+                                        f32 temp, i32 top_k, f32 top_p, i32 max_seq_len,
+                                        u64* rand_seed, QWEN_ARENA* arena){
+    //    allocating the run state
+    QWEN_RUN_STATE run_state = {};
+    // mark is the usage of the arena after model loading
+    size_t mark_pre_runstate = qwen_arena_mark(arena);
+    QWEN_STATUS status = qwen_runstate_alloc(&run_state, arena, max_seq_len,
+                                            HIDDEN_SIZE, NUM_KV_HEADS, NUM_ATTENTION_HEADS,
+                                            INTERMEDIATE_SIZE, VOCAB_SIZE, 64);
+    if(status != QWEN_OK){
+        qwen_arena_reset_to(arena, mark_pre_runstate);
+        QWEN_FAIL(status, "qwen_runstate_alloc() failed");
+    }
 
+    i32 next_token = 0;
 
+    /*
+    while the length of the sequence is lesser than max_sequence_len:
+    -    generate a token
+    -    append to the input token sequence
+    -    sequence_length++
+    */
+    while(*seq_len < max_seq_len){
+        status = qwen_forward(model, &run_state, token_ids, *seq_len, arena);
+        if(status != QWEN_OK){
+            qwen_arena_reset_to(arena, mark_pre_runstate);
+            QWEN_FAIL(status, "qwen_model_forward() failed");
+        }
+        next_token = nucleus_sampling(run_state.logits, model->vocab_size,
+                                      temp, top_k, top_p, rand_seed);
+        if(next_token == model->eos_token_id)    break;
+        token_ids[(*seq_len)++] = next_token;
+    }
+    return QWEN_OK;
+}
+```
+`token_ids` is both the input and the output. The caller puts the prompt at the start of the array, and each new token is written right after the last one, ready for the next forward pass.
 
-
-
-
-
-
+Every iteration runs the entire sequence through the model again, even though only one token is new. That gets slower with every token, and a KV cache is the way to fix it. It's on the list.
