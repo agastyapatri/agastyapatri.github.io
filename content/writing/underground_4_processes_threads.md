@@ -2,7 +2,7 @@
 date        = '2026-11-05T10:00:00+05:30'
 draft       = true
 title       = 'Processes, threads and the scheduler'
-description = '_What the kernel is doing when your program "runs"_'
+description = 'What the kernel is doing when your program "runs"'
 tags        = ["systems"]
 project     = 'notes-from-the-underground'
 +++

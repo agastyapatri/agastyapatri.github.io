@@ -2,7 +2,7 @@
 date        = '2026-12-06T12:00:00+05:30'
 draft       = false
 title       = "Understanding `Qwen2.5-0.5B`"
-description = "_Notes on the model architecture, forward pass and mathematics_"
+description = "Notes on the model architecture, forward pass and mathematics"
 tags        = ["machine-learning", "llm-inference", "transformers", "linear-algebra"]
 project     = 'qwen-c'
 part        = 2

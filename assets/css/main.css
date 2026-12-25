@@ -358,7 +358,7 @@ th { font-weight: 600; border-bottom-color: var(--muted); }
   font-size: 1.6rem; line-height: 1.2; letter-spacing: -0.01em;
 }
 .cols-link:hover { color: var(--accent); }
-.cols-dek { margin: 0.9rem 0 0.35rem; line-height: 1.4; }
+.cols-dek { margin: 0.9rem 0 0.35rem; line-height: 1.4; font-style: italic; }
 .cols-list .meta { display: block; }
 /* Project page entries: stacked part number + date in a narrow column left of the title */
 .cols-list .cols-part { display: grid; grid-template-columns: 5.5rem minmax(0, 1fr); gap: 0 1rem; }

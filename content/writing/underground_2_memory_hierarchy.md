@@ -2,7 +2,7 @@
 date        = '2026-11-03T10:00:00+05:30'
 draft       = true
 title       = 'The memory hierarchy'
-description = '_Registers, caches, DRAM and why locality is everything_'
+description = 'Registers, caches, DRAM and why locality is everything'
 tags        = ["systems", "memory", "performance"]
 project     = 'notes-from-the-underground'
 +++

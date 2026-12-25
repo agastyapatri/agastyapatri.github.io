@@ -2,7 +2,7 @@
 date        = '2026-11-06T10:00:00+05:30'
 draft       = true
 title       = 'Floating point, from the bits up'
-description = '_IEEE 754, rounding error, and the low-precision formats used in machine learning_'
+description = 'IEEE 754, rounding error, and the low-precision formats used in machine learning'
 tags        = ["systems", "machine-learning", "linear-algebra"]
 project     = 'notes-from-the-underground'
 +++

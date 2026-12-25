@@ -2,7 +2,7 @@
 date        = '2026-12-03T09:00:00+05:30'
 draft       = true
 title       = 'The mathematics of an LLM forward pass'
-description = '_Every formula needed to take a decoder-only transformer from hidden state to logits_'
+description = 'Every formula needed to take a decoder-only transformer from hidden state to logits'
 tags        = ["machine-learning", "transformers", "linear-algebra"]
 project     = 'notes-from-the-underground'
 +++

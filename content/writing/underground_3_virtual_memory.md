@@ -2,7 +2,7 @@
 date        = '2026-11-04T10:00:00+05:30'
 draft       = true
 title       = 'Virtual memory, from page tables to mmap'
-description = '_How the OS and the MMU give every process its own address space_'
+description = 'How the OS and the MMU give every process its own address space'
 tags        = ["systems", "memory"]
 project     = 'notes-from-the-underground'
 +++

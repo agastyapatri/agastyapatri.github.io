@@ -2,7 +2,7 @@
 date        = '2026-11-29T10:01:02+05:30'
 draft       = false
 title       = 'On the design of a _very_ tiny LLM inference engine' 
-description = '_`qwen.c` part 1_'
+description = '`qwen.c` part 1'
 tags        = ["machine-learning", "llm-inference", "c", "library-design"]
 project     = 'qwen-c'
 part        = 1
