@@ -7,7 +7,7 @@ tags = ["llms"]
 project     = 'qwen-c'
 part        = 4
 +++
-In an LLM, like any other neural network, the [forward pass](https://agastyapatri.com/writing/qwen_c_part_2) really only just computes a single output. In this case they are the logits: raw scores assigned to each token in the model's vocabulary. For Qwen2.5-0.5B, this results in a vector of $[151936]$ unnormalized floats. Token generation is a step beyond this: a process by which the model is able to iteratively generate a series of tokens which follow, plausibly, the ones that came before.
+In an LLM, like any other neural network, the [forward pass](https://agastyapatri.com/writing/qwen_c_part_2) really only just computes a single output. In this case, that output is the logits: raw scores assigned to each token in the model's vocabulary. For Qwen2.5-0.5B, this results in a vector of $[151936]$ unnormalized floats. Token generation is a step beyond this: a process by which the model is able to iteratively generate a series of tokens which follow, plausibly, the ones that came before.
 
 This process is broadly known as **autoregressive decoding**. In this post, I explore just that: what the decode process really is, how the next token is selected, and what common parameters affect the determination of the next token.
 
@@ -82,7 +82,7 @@ Temperature is a knob that controls how sharp or how flat the distribution is. T
 $$
 z_i \leftarrow \frac{z_i}{T}
 $$
-The ranking of the tokens never changes, because dividing by a positive number preserves the order. What changes is how far apart they are. With $T < 1$ the logits are pushed away from each other. The favourites pull further ahead of the pack, and the distribution gets **sharper**. With $T > 1$ they are squeezed together. The distribution gets **flatter**, and tokens that were far behind are back in contention. $T = 1$ leaves everything as it was.
+Dividing by a positive number preserves the order, so the ranking of the tokens never changes, only the distance between them. $T < 1$ pushes the logits away from each other: the favourites pull further ahead, and the distribution gets **sharper**. $T > 1$ squeezes them together: the distribution gets **flatter**, and tokens that were far behind are back in contention. $T = 1$ leaves everything as it was.
 
 ```tikz {packages="pgfplots"}
 % alt: Three stem plots of the logits of token ids 0 to 100 divided by temperatures of 0.5, 1 and 2, on the same vertical scale.
@@ -160,11 +160,11 @@ The ranking of the tokens never changes, because dividing by a positive number p
 \end{tikzpicture}
 ```
 
-Take the two front-runners, `,` and `!`. At $T = 1$, the comma leads by 0.91. At $T = 0.5$ the lead doubles to 1.81, and at $T = 2$ it halves to 0.45. These may look like small differences, but the ratio of two probabilities depends *exponentially* on the gap between their logits:
+Take the two front-runners, `,` and `!`. The comma leads by 0.91 at $T = 1$. The lead doubles to 1.81 at $T = 0.5$, and halves to 0.45 at $T = 2$. The ratio of two probabilities depends *exponentially* on the gap between their logits, so small differences go a long way:
 $$
 \frac{p_i}{p_j} = e^{(z_i - z_j)/T}
 $$
-So at $T = 1$, the comma is 2.5 times as likely as the exclamation point. Sharpen the distribution with $T = 0.5$ and that becomes 6.1 times. Flatten it with $T = 2$ and it drops to 1.6 times, which gives the underdog a real chance.
+At $T = 1$, the comma is 2.5 times as likely as the exclamation point. Sharpening the distribution with $T = 0.5$ takes that up to 6.1 times, and flattening it with $T = 2$ brings it down to 1.6.
 
 $T = 0$ is a special case. Dividing by zero is not possible, but it's easy to see where things are headed as $T$ gets close to it. The distribution keeps getting sharper: by $T = 0.1$, the comma already has a probability of 0.9999. In the limit it has all of it, and the next token $x_t$ is simply the one with the largest logit:
 $$
@@ -201,9 +201,9 @@ $$
 \end{tikzpicture}
 ```
 
-This is greedy decoding again. There is nothing left to choose from, so setting $T = 0$ is understood to mean "take the `argmax` and skip the remaining steps".
+This is greedy decoding again: with only one candidate left, there is nothing to sample, and the remaining steps can be skipped.
 
-For any other temperature, what we have now is still a list of scores, only stretched or squashed. Some of them are negative, and they don't add up to 1, so we can't draw a token from them just yet. They have to be turned into probabilities first, and that is the job of the softmax.
+For any other temperature, what we have now is still a list of scores, only stretched or squashed. Some of them are negative, and they don't add up to 1, so one can't draw a token from them just yet. The softmax turns them into probabilities.
 
 ###  Softmax over the scaled logits 
 The softmax turns the scaled logits into a probability distribution: every value is positive, and all 151936 of them add up to 1.
@@ -304,7 +304,7 @@ The exponential is brutal to anything that isn't near the top. In the first plot
 
 The panel for $T = 2$ looks empty because the probability has been spread thinly over the whole vocabulary. The comma is still the most likely token, but with a probability of just 0.008. The 40 most likely tokens put together only have 7.5% of the total, and the rest is shared by more than 150,000 tokens, most of which would make no sense here.
 
-This long tail is a problem at normal temperatures too. Each token in it is very unlikely, but there are a lot of them. At $T = 1$, the tokens outside the top 20 hold 24% of the probability, so about one draw in four would come from there. The next two steps exist to cut the tail off.
+This long tail is a problem at normal temperatures too: each token in it is very unlikely, but there are a lot of them. At $T = 1$, the tokens outside the top 20 hold 24% of the probability, so about one draw in four would come from there. The next two steps cut it off.
 
 ###  $\mathrm{top}$-$k$ filtering
 Sort the tokens by probability, keep the first $k$, and mask the rest:
@@ -366,7 +366,7 @@ for(i32 i = 0; i < topk; i++){
 
 ```tikz {packages="pgfplots"}
 % alt: Probabilities of the 20 tokens kept by top-k as stems, with their running total as a staircase. The total crosses 0.9 at token 12 and the later tokens are greyed out.
-% caption: The stems are the probabilities of the 20 tokens left after top-$k$, rescaled to add up to 1. The staircase is their running total, which first reaches $p = 0.9$ at token 12.
+% caption: The stems are the probabilities of the 20 tokens left after top-$k$, rescaled to add up to 1. The staircase is their running total.
 \begin{tikzpicture}
 \begin{axis}[
   width=13.5cm, height=7cm,
@@ -396,17 +396,17 @@ for(i32 i = 0; i < topk; i++){
 
 The running total is 0.895 after 11 tokens and 0.913 after 12, so the nucleus has 12 tokens in it and the other 8 are dropped.
 
-The size of the nucleus follows the model's confidence. Without $\mathrm{top}$-$k$, $p = 0.9$ on these logits would keep 4 tokens at $T = 0.5$, 254 at $T = 1$ and 58,052 at $T = 2$. That last number is a good reason to use the two together: $\mathrm{top}$-$k$ puts a hard limit on the number of candidates, and $\mathrm{top}$-$p$ trims it further when the model is sure of itself.
+The size of the nucleus follows the model's confidence. Without $\mathrm{top}$-$k$, $p = 0.9$ on these logits would keep 4 tokens at $T = 0.5$, 254 at $T = 1$ and 58,052 at $T = 2$. That last number is a good reason to use the two together: $\mathrm{top}$-$k$ puts a hard limit on the number of candidates, and $\mathrm{top}$-$p$ trims the list further.
 
 ###  Drawing 
-What's left is to pick one of the 12 tokens at random, in proportion to their probabilities. Imagine laying them end to end on a line, each one as long as its probability. The line has a total length of $S_p = 0.690$. Throw a dart at it, and return the token that it lands on:
+The last step is to pick one of the 12 tokens at random, in proportion to their probabilities. Lay them end to end on a line, each one as long as its probability, for a total length of $S_p = 0.690$. Pick a random point on that line, and return the token that it falls on:
 $$
 \begin{aligned}
 u &= r \cdot S_p, \qquad r \sim \mathcal{U}[0, 1) \\
 x_t &= \text{the first token whose running total} \geq u
 \end{aligned}
 $$
-Multiplying $r$ by $S_p$ does the job of renormalizing the probabilities one final time. For example, $r = 0.75$ gives $u = 0.517$. The running total is 0.487 after the fourth token and 0.539 after the fifth, so the next token is ` everyone`.
+Multiplying $r$ by $S_p$ saves us from having to renormalize the probabilities. For example, $r = 0.75$ gives $u = 0.517$. The running total is 0.487 after the fourth token and 0.539 after the fifth, so the next token is ` everyone`.
 ```c
 f32 u = randf32(rand_seed) * s_p;
 s_p = 0.0f;
@@ -418,7 +418,7 @@ for(i32 i = 0; i < cutoff; i++){
 ```
 $r$ comes from `randf32()`, a small [xorshift](https://en.wikipedia.org/wiki/Xorshift) generator. It isn't really random: it takes a 64 bit integer, scrambles it with three shifts and XORs, and uses the top 24 bits of the result to make a float. The scrambled integer is written back through the `rand_seed` pointer, and becomes the starting point for the next draw.
 
-The seed is the value the generator starts from, so it fixes the entire sequence of random numbers. The same prompt, settings and seed will generate the same text every time, which makes a sampled output reproducible. Changing the seed changes the text. Here is what `qwen.c` generates from "Hello" with $T = 1$, $k = 20$ and $p = 0.9$, up to a length of 14 tokens{{<sidenote>}}All three start with a comma, and that isn't a coincidence. When the seed is a small number, the first output of xorshift is practically zero, so the first draw always lands on the most likely token. It takes a few draws for the numbers to spread out.{{</sidenote>}}:
+The seed is the value the generator starts from, so it fixes the entire sequence of random numbers: the same prompt, settings and seed will generate the same text every time. Here is what three different seeds generate from "Hello" with $T = 1$, $k = 20$ and $p = 0.9$, up to a length of 14 tokens{{<sidenote>}}All three start with a comma because the first output of xorshift is practically zero when the seed is a small number, so the first draw always lands on the most likely token. It takes a few draws for the numbers to spread out.{{</sidenote>}}:
 
 | Seed | Output |
 | :--- | :----- |
