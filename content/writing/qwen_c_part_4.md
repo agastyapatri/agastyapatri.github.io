@@ -2,24 +2,24 @@
 date = '2026-12-18T18:26:38+05:30'
 draft = false
 title = "How do next-token predictors determine the next token?"
-description = 'Understanding autoregressive decoding and nucleus sampling for the [`qwen.c`](https://github.com/agastyapatri/qwen.c) inference engine'
+description = 'Understanding token sampling and autoregressive decoding in LLMs for the [`qwen.c`](https://github.com/agastyapatri/qwen.c) inference engine'
 tags = ["llms"]
 project     = 'qwen-c'
 part        = 4
 +++
-In LLMs, like any other neural network, the [forward pass](https://agastyapatri.com/writing/qwen_c_part_2) really only just computes a single output. In this case they are the logits: raw scores assigned to each token in the model's vocabulary. For Qwen2.5-0.5B, this results in a vector of $[151936]$ unnormalized floats. Token generation is a step beyond this: a process by which the model is able to recursively generate a series of tokens which follow, plausibly, the ones that came before.
+In an LLM, like any other neural network, the [forward pass](https://agastyapatri.com/writing/qwen_c_part_2) really only just computes a single output. In this case they are the logits: raw scores assigned to each token in the model's vocabulary. For Qwen2.5-0.5B, this results in a vector of $[151936]$ unnormalized floats. Token generation is a step beyond this: a process by which the model is able to iteratively generate a series of tokens which follow, plausibly, the ones that came before.
 
-This process is broadly known as **autoregressive decoding**.
+This process is broadly known as **autoregressive decoding**. In this post, I explore just that: what the decode process really is, how the next token is selected, and what common parameters affect the determination of the next token.
 
 
 ##  Interpreting logits
-The last thing the model does in a forward pass is take the final hidden state $\hat{x}$ and compute its dot product with the embedding of every token in the vocabulary:
+The last thing the model does in a forward pass is take the final hidden state $\hat{x}$ and compute its [dot product](https://agastyapatri.com/writing/qwen_c_part_2/#3--language-modelling-head) with the embedding of every token in the vocabulary:
 $$
 z = E\,\hat{x} \;\in \mathbb{R}^{151936}, \qquad z_i = E_i \cdot \hat{x}
 $$
-$z_i$ is the logit of token $i$: a score for how well that token would follow everything the model has read so far. Logits aren't probabilities. They can be negative, they don't add up to anything in particular, and a logit of 15 means nothing on its own. What matters is the gap between one logit and another.
+Logits are not probabilities. They are a score of how well a particular token would follow given everything the model has seen thus far. A token with a higher logit is a stronger candidate to be chosen next. What matters, really, is the difference between two logits.
 
-To see some real ones, I gave `qwen.c` the prompt "Hello", which is a single token, and dumped the logits. Here are the first 101 of the 151936:
+Consider a prompt "Hello", which corresponds to a single token in the Qwen2.5-0.5B vocabulary. The output logits of the first 101 tokens look something like:
 
 ```tikz {packages="pgfplots"}
 % alt: Stem plot of the raw logits of token ids 0 to 100 after the prompt Hello. Token 11, the comma, is the highest at 15.03.
@@ -52,74 +52,37 @@ To see some real ones, I gave `qwen.c` the prompt "Hello", which is a single tok
 \end{tikzpicture}
 ```
 
-Ids 0 to 93 are the printable ASCII characters, from `!` to `~`. The comma has the highest logit here, 15.03, and also in the entire vocabulary, followed by `!` at 14.12. Both are sensible things to write after "Hello". Ids 94 to 100 are lone bytes from the middle of multi-byte characters, which are useless by themselves, and the model scores every one of them below zero.
+Ids 0 to 93 are the printable ASCII characters, from `!` to `~`. The token id 11, a comma, is scored highest by the model, followed by token id 0, which is an exclamation point. Both of these are quite plausible as the next token:
+-   Hello $\rightarrow$ Hello,...
+-   Hello $\rightarrow$ Hello!...
 
-I'll use these same logits for the rest of this post.
-
-
-##  Autoregressive Decoding 
-I choose to interpret autoregressive decoding as a layer on top of the LLM, a loop encapsulating the model itself. The model is a function that maps a sequence of tokens to a vector of logits. The loop picks one token using those logits, appends it to the sequence, and calls the model again with the longer sequence:
-$$
-x_t \sim P(\,\cdot \mid x_0, x_1, \dots, x_{t-1})
-$$
-It is *autoregressive* because each token is predicted from the ones before it, including those the model generated itself. The model has no memory of having made a choice. A token it generated and a token I typed look exactly the same to it, so an odd choice early on affects everything that comes after.
-
-```tikz {libraries="arrows.meta,shapes.geometric,fit" caption="Each pass through this loop runs the token sequence through the model once and appends one token."}
-\begin{tikzpicture}[
-  >={Stealth[length=5pt]},
-  every node/.style={font=\small, align=center},
-  box/.style={draw, rounded corners=2pt, minimum width=4.2cm, minimum height=0.95cm, inner sep=3pt},
-  dec/.style={draw, diamond, aspect=2.4, inner sep=1pt},
-  lbl/.style={font=\footnotesize},
-  line width=0.5pt
-]
-  % main loop (left)
-  \node[box] (prompt) at (0,0)     {prompt tokens\\ $x_0, x_1, \dots, x_{t-1}$};
-  \node[dec] (check)  at (0,-2)    {$t <$ max\_tokens?};
-  \node[box] (model)  at (0,-4)    {model forward pass\\ on $x_0, \dots, x_{t-1}$};
-  \node[box] (append) at (0,-11.4) {append $x_t$ to the sequence\\ $t \leftarrow t + 1$};
-
-  % right column: stop, then the sampling strategy
-  \node[box] (stop)    at (6,-2)     {stop: return\\ $x_0, \dots, x_{t-1}$};
-  \node[box] (logits)  at (6,-4)     {logits $z$\\ one score per vocab token};
-  \node[box] (temp)    at (6,-6)     {temperature scaling\\ $z_i \leftarrow z_i / T$};
-  \node[box] (softmax) at (6,-7.35)  {softmax\\ $p_i = e^{z_i} / \sum_j e^{z_j}$};
-  \node[box] (topk)    at (6,-8.7)   {top-$k$: keep the $k$\\ most likely tokens};
-  \node[box] (topp)    at (6,-10.05) {top-$p$: keep the fewest\\ tokens with $\sum p_i \geq p$};
-  \node[box] (sample)  at (6,-11.4)  {sample $x_t \sim p$};
-
-  \node[draw, dashed, rounded corners=4pt, fit=(temp) (sample), inner sep=7pt] (strategy) {};
-  \node[lbl, anchor=north] at (strategy.south) {sampling strategy};
-
-  \draw[->] (prompt) -- (check);
-  \draw[->] (check) -- node[lbl, right] {yes} (model);
-  \draw[->] (check) -- node[lbl, above] {no} (stop);
-  \draw[->] (model) -- (logits);
-  \draw[->] (logits) -- (strategy.north -| logits);
-  \draw[->] (temp) -- (softmax);
-  \draw[->] (softmax) -- (topk);
-  \draw[->] (topk) -- (topp);
-  \draw[->] (topp) -- (sample);
-  \draw[->] (strategy.west |- sample) -- (append.east |- sample);
-  \draw[->] (append.west) -- ++(-0.6,0) |- (check.west);
-\end{tikzpicture}
-```
-
-The loop ends when the sequence reaches its maximum length. `qwen.c` also stops if the model picks the end-of-sequence token, which is how the model says that it's done.
-
-The forward pass is deterministic: the same tokens give the same logits. Any variety in the output has to come from the dashed box, where the logits are turned into one token. Let's now understand each step of the sampling process.
+There might be many more candidate tokens which would make sense given the prompt. Token generation is a stateful interaction, and each token affects the one after it. How then does one choose which token should go next?
 
 
-##  Nucleus Sampling 
-Strictly speaking, nucleus sampling is another name for just the $\mathrm{top}$-$p$ step, from [the paper that introduced it](https://arxiv.org/abs/1904.09751). In `qwen.c`, `nucleus_sampling()` is the function that does everything in the dashed box: it takes in the logits, a temperature $T$, $k$, $p$ and a random seed, and returns the id of the next token.
+##  Token Sampling
+Consider the following lines of text, starting from the prompt "Hello":
+-   Hello, I'm trying to create a function that takes a list of numbers and returns the sum of all the numbers in the list.
+-   Hello, it is a great experience to have you here in the United States. We look forward to meeting you.
+
+The first always picks the most likely token. The second was generated with settings that leave more room for creativity{{<sidenote>}}$T = 1.2$, $k = 50$, $p = 0.95$ and a seed of 11, cut off at the last complete sentence. The rest of this section explains what these do.{{</sidenote>}}. Which of the two seems like a more natural, more interesting sentence? Always picking the most likely token, also called **Greedy Decoding**, has a few downsides:
+-   **There is only one answer.** The same prompt will always lead to the same text, no matter how many times I ask.
+-   **It is short-sighted.** Choosing the most likely token at every step doesn't necessarily lead to the most likely sequence. A slightly worse token now could have led to a much better sentence, and greedy decoding will never find out.
+-   **It can get stuck.** Once a phrase has been repeated, repeating it again becomes more likely, and with no randomness there is no way out of the loop. [The paper that introduced nucleus sampling](https://arxiv.org/abs/1904.09751) has plenty of examples of this.
+
+The alternative is to pick the next token at random, with the odds decided by the logits. Let's now understand each step of the sampling process:
+-   **Temperature scaling** sharpens or flattens the distribution.
+-   **Softmax** turns the scaled logits into probabilities.
+-   **$\mathrm{top}$-$k$ filtering** keeps only the $k$ most likely tokens.
+-   **$\mathrm{top}$-$p$ filtering** trims those down to the smallest set that covers a fraction $p$ of the probability.
+-   **Drawing** picks one of the tokens that are left.
 
 
 ###  Temperature scaling 
-The first step is to divide every logit by the temperature:
+Temperature is a knob that controls how sharp or how flat the distribution is. Turning it means dividing every logit by the same number, $T$:
 $$
 z_i \leftarrow \frac{z_i}{T}
 $$
-This can't change which token is in the lead, since dividing by a positive number preserves the order. It does change the size of the lead. $T < 1$ stretches the gaps between the logits and $T > 1$ shrinks them:
+The ranking of the tokens never changes, because dividing by a positive number preserves the order. What changes is how far apart they are. With $T < 1$ the logits are pushed away from each other. The favourites pull further ahead of the pack, and the distribution gets **sharper**. With $T > 1$ they are squeezed together. The distribution gets **flatter**, and tokens that were far behind are back in contention. $T = 1$ leaves everything as it was.
 
 ```tikz {packages="pgfplots"}
 % alt: Three stem plots of the logits of token ids 0 to 100 divided by temperatures of 0.5, 1 and 2, on the same vertical scale.
@@ -197,13 +160,13 @@ This can't change which token is in the lead, since dividing by a positive numbe
 \end{tikzpicture}
 ```
 
-The gap between `,` and `!` is 0.91 at $T = 1$. It doubles to 1.81 at $T = 0.5$, and halves to 0.45 at $T = 2$. The softmax in the next step turns the gap between two logits into the ratio of their probabilities:
+Take the two front-runners, `,` and `!`. At $T = 1$, the comma leads by 0.91. At $T = 0.5$ the lead doubles to 1.81, and at $T = 2$ it halves to 0.45. These may look like small differences, but the ratio of two probabilities depends *exponentially* on the gap between their logits:
 $$
 \frac{p_i}{p_j} = e^{(z_i - z_j)/T}
 $$
-So the comma is 6.1 times as likely as the exclamation mark at $T = 0.5$, 2.5 times at $T = 1$, and only 1.6 times at $T = 2$. Low temperatures favour the front-runners, and high temperatures give the outsiders a chance.
+So at $T = 1$, the comma is 2.5 times as likely as the exclamation point. Sharpen the distribution with $T = 0.5$ and that becomes 6.1 times. Flatten it with $T = 2$ and it drops to 1.6 times, which gives the underdog a real chance.
 
-As $T \rightarrow 0$, the ratio between the top token and any other token goes to infinity. By $T = 0.1$ the comma already has a probability of 0.9999. At $T = 0$ it has all of it, and sampling collapses into an `argmax`:
+$T = 0$ is a special case. Dividing by zero is not possible, but it's easy to see where things are headed as $T$ gets close to it. The distribution keeps getting sharper: by $T = 0.1$, the comma already has a probability of 0.9999. In the limit it has all of it, and the next token $x_t$ is simply the one with the largest logit:
 $$
 x_t = \underset{i}{\mathrm{argmax}}\; z_i
 $$
@@ -238,12 +201,9 @@ $$
 \end{tikzpicture}
 ```
 
-This is called **greedy** decoding. Dividing by zero isn't an option, so the code treats it as a special case. It finds the largest logit, and if `temp == 0.0f` it returns that index and skips everything else. It does the same for `top_k == 1`, since there would only be one token left to choose from. These are the defaults of the CLI, so `qwen.c` is greedy unless told otherwise.
+This is greedy decoding again. There is nothing left to choose from, so setting $T = 0$ is understood to mean "take the `argmax` and skip the remaining steps".
 
-Greedy decoding is great for testing, because the output can be compared token by token with the HuggingFace implementation. It has its downsides for generating text:
--   **There is only one answer.** "Hello" will always become "Hello, I'm trying to create a function that takes a list of numbers and returns the sum of all the numbers in the list", no matter how many times I ask.
--   **It is short-sighted.** Choosing the most likely token at every step doesn't necessarily lead to the most likely sequence. A slightly worse token now could have led to a much better sentence, and greedy decoding will never find out.
--   **It can get stuck.** Once a phrase has been repeated, repeating it again becomes more likely, and with no randomness there is no way out of the loop. The nucleus sampling paper has plenty of examples of this.
+For any other temperature, what we have now is still a list of scores, only stretched or squashed. Some of them are negative, and they don't add up to 1, so we can't draw a token from them just yet. They have to be turned into probabilities first, and that is the job of the softmax.
 
 ###  Softmax over the scaled logits 
 The softmax turns the scaled logits into a probability distribution: every value is positive, and all 151936 of them add up to 1.
@@ -346,7 +306,7 @@ The panel for $T = 2$ looks empty because the probability has been spread thinly
 
 This long tail is a problem at normal temperatures too. Each token in it is very unlikely, but there are a lot of them. At $T = 1$, the tokens outside the top 20 hold 24% of the probability, so about one draw in four would come from there. The next two steps exist to cut the tail off.
 
-###  $\mathrm{top}$-$k$: selecting the $k$ most likely tokens 
+###  $\mathrm{top}$-$k$ filtering
 Sort the tokens by probability, keep the first $k$, and mask the rest:
 $$
 p_i \leftarrow
@@ -386,8 +346,8 @@ These are mostly decent ways to continue from "Hello", which is reassuring. `qwe
 
 The weakness of $\mathrm{top}$-$k$ is that $k$ is fixed, whatever the distribution looks like. There is hardly any difference between the 20th token, `Friends` at 11.37, and the 21st, `again` at 11.14, but one stays and the other goes. And when the model is almost certain of the next token, $k = 20$ still lets in 19 others.
 
-###  $\mathrm{top}$-$p$
-$\mathrm{top}$-$p$ lets the distribution decide how many tokens to keep. Walk down the sorted list, adding up the probabilities, and stop as soon as the total reaches $p$. The tokens visited so far are the **nucleus**: the smallest set of tokens whose cumulative probability is at least $p$. With the tokens sorted so that $p_1 \geq p_2 \geq \dots$, the size of the nucleus is
+###  $\mathrm{top}$-$p$, or, nucleus sampling
+$\mathrm{top}$-$p$, introduced as nucleus sampling in [this paper](https://arxiv.org/abs/1904.09751), lets the distribution decide how many tokens to keep. Walk down the sorted list, adding up the probabilities, and stop as soon as the total reaches $p$. The tokens visited so far are the **nucleus**: the smallest set of tokens whose cumulative probability is at least $p$. With the tokens sorted so that $p_1 \geq p_2 \geq \dots$, the size of the nucleus is
 $$
 n = \min \left\{ m \;:\; \sum_{i=1}^{m} p_i \;\geq\; p \cdot S_k \right\}, \qquad S_k = \sum_{i=1}^{k} p_i
 $$
@@ -467,8 +427,69 @@ The seed is the value the generator starts from, so it fixes the entire sequence
 | 3 | Hello, I have a question. I'm a newbie to Python and |
 
 
-##  Putting it together
-`qwen_generate()` is the loop from the flow chart. It allocates the buffers for the forward pass once, and then alternates between `qwen_forward()` and `nucleus_sampling()` until it runs out of room or the model decides to stop:
+##  Autoregressive Decoding and `qwen.c`
+I choose to interpret autoregressive decoding as a layer on top of the LLM, a loop encapsulating the model itself. The model is a function that maps a sequence of tokens to a vector of logits. The loop picks one token using those logits, appends it to the sequence, and calls the model again with the longer sequence:
+$$
+\underbrace{x_t}_{\text{next token}} \;\underset{\text{is drawn from}}{\sim}\; P(\,\text{token} \mid \underbrace{x_0, x_1, \dots, x_{t-1}}_{\text{all the tokens so far}}\,)
+$$
+The next token $x_t$ is drawn at random from $P$, a distribution which gives every token in the vocabulary a probability given all the tokens so far. 
+
+For the prompt "Hello" and $T = 1$, the softmax gave the comma a probability of $P(\text{``,''} \mid \text{``Hello''}) = 0.244$. 
+If the comma is drawn, it joins the sequence, and the token after it comes from a new distribution, $P(\text{token} \mid \text{``Hello''},\, \text{``,''})$.
+
+It is *autoregressive* because each token is predicted from the ones before it, including those the model generated itself. The model has no memory of having made a choice. A token it generated and a token I typed look exactly the same to it, so an odd choice early on affects everything that comes after. Again, the LLM itself is stateless while autoregressive decoding is stateful. 
+
+Let's take a look at the token generation loop:
+
+```tikz {libraries="arrows.meta,shapes.geometric,fit" caption="Each pass through this loop runs the token sequence through the model once and appends one token."}
+\begin{tikzpicture}[
+  >={Stealth[length=5pt]},
+  every node/.style={font=\small, align=center},
+  box/.style={draw, rounded corners=2pt, minimum width=4.2cm, minimum height=0.95cm, inner sep=3pt},
+  dec/.style={draw, diamond, aspect=2.4, inner sep=1pt},
+  lbl/.style={font=\footnotesize},
+  line width=0.5pt
+]
+  % main loop (left)
+  \node[box] (prompt) at (0,0)     {prompt tokens\\ $x_0, x_1, \dots, x_{t-1}$};
+  \node[dec] (check)  at (0,-2)    {$t <$ max\_tokens?};
+  \node[box] (model)  at (0,-4)    {model forward pass\\ on $x_0, \dots, x_{t-1}$};
+  \node[box] (append) at (0,-11.4) {append $x_t$ to the sequence\\ $t \leftarrow t + 1$};
+
+  % right column: stop, then the sampling strategy
+  \node[box] (stop)    at (6,-2)     {stop: return\\ $x_0, \dots, x_{t-1}$};
+  \node[box] (logits)  at (6,-4)     {logits $z$\\ one score per vocab token};
+  \node[box] (temp)    at (6,-6)     {temperature scaling\\ $z_i \leftarrow z_i / T$};
+  \node[box] (softmax) at (6,-7.35)  {softmax\\ $p_i = e^{z_i} / \sum_j e^{z_j}$};
+  \node[box] (topk)    at (6,-8.7)   {top-$k$: keep the $k$\\ most likely tokens};
+  \node[box] (topp)    at (6,-10.05) {top-$p$: keep the fewest\\ tokens with $\sum p_i \geq p$};
+  \node[box] (sample)  at (6,-11.4)  {sample $x_t \sim p$};
+
+  \node[draw, dashed, rounded corners=4pt, fit=(temp) (sample), inner sep=7pt] (strategy) {};
+  \node[lbl, anchor=north] at (strategy.south) {sampling strategy};
+
+  \draw[->] (prompt) -- (check);
+  \draw[->] (check) -- node[lbl, right] {yes} (model);
+  \draw[->] (check) -- node[lbl, above] {no} (stop);
+  \draw[->] (model) -- (logits);
+  \draw[->] (logits) -- (strategy.north -| logits);
+  \draw[->] (temp) -- (softmax);
+  \draw[->] (softmax) -- (topk);
+  \draw[->] (topk) -- (topp);
+  \draw[->] (topp) -- (sample);
+  \draw[->] (strategy.west |- sample) -- (append.east |- sample);
+  \draw[->] (append.west) -- ++(-0.6,0) |- (check.west);
+\end{tikzpicture}
+```
+
+The loop ends when the sequence reaches its maximum length. `qwen.c` also stops if the model picks the end-of-sequence token, which is how the model says that it's done.
+
+The forward pass is deterministic: the same tokens give the same logits. Non-determinism in the output comes from the randomness introduced in the sampling strategy.
+
+
+###  Putting it together 
+`qwen_generate()` implements the loop from the flow chart. It allocates the buffers for the forward pass once, and then alternates between `qwen_forward()` and `sample_token()` until it runs out of room or the model decides to stop. `sample_token()` covers all five steps of token sampling. If the temperature is 0 or $k = 1$, it returns the `argmax` right away. Those are the defaults of the CLI, so `qwen.c` is greedy unless told otherwise.
+
 ```c
 [[nodiscard]] QWEN_STATUS qwen_generate(QWEN* model, i32* token_ids, i32* seq_len,
                                         f32 temp, i32 top_k, f32 top_p, i32 max_seq_len,
@@ -499,7 +520,7 @@ The seed is the value the generator starts from, so it fixes the entire sequence
             qwen_arena_reset_to(arena, mark_pre_runstate);
             QWEN_FAIL(status, "qwen_model_forward() failed");
         }
-        next_token = nucleus_sampling(run_state.logits, model->vocab_size,
+        next_token = sample_token(run_state.logits, model->vocab_size,
                                       temp, top_k, top_p, rand_seed);
         if(next_token == model->eos_token_id)    break;
         token_ids[(*seq_len)++] = next_token;
@@ -507,6 +528,7 @@ The seed is the value the generator starts from, so it fixes the entire sequence
     return QWEN_OK;
 }
 ```
-`token_ids` is both the input and the output. The caller puts the prompt at the start of the array, and each new token is written right after the last one, ready for the next forward pass.
 
-Every iteration runs the entire sequence through the model again, even though only one token is new. That gets slower with every token, and a KV cache is the way to fix it. It's on the list.
+As it stands, there is a glaring downside to this approach: every iteration runs the entire sequence through the model again, even though only one token is new. A token is only affected by the ones before it, so the keys and values computed for the earlier tokens never change. The model works them out from scratch anyway, and the longer the sequence gets, the more compute is wasted.
+
+Enter the KV cache: store those keys and values once, and reuse them for every new token. Most of modern inference engineering relies on it, and I shall explore it in a future post.
