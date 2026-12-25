@@ -1,5 +1,5 @@
 +++
-date = '2026-12-18T18:26:38+05:30'
+date = '2026-12-25T09:00:00+05:30'
 draft = false
 title = "How do next-token predictors determine the next token?"
 description = 'Understanding token sampling and autoregressive decoding in LLMs for the [`qwen.c`](https://github.com/agastyapatri/qwen.c) inference engine'
